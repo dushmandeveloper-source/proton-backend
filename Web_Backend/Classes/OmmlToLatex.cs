@@ -172,7 +172,17 @@ namespace Web_Backend.Classes
                 return @"\mathrm{" + Escape(text) + "}";
 
             var sb = new StringBuilder();
-            foreach (var ch in text) sb.Append(Symbol(ch));
+            for (var i = 0; i < text.Length; i++)
+            {
+                // a + combining arrow (U+20D7...) typed inside an equation → \vec{a}
+                if (i + 1 < text.Length && Array.IndexOf(WordQuestionImporter.VectorNotation.Arrows, text[i + 1]) >= 0)
+                {
+                    sb.Append(WordQuestionImporter.VectorNotation.Command(text[i + 1], false)).Append(G(Symbol(text[i]).Trim()));
+                    i++;
+                    continue;
+                }
+                sb.Append(Symbol(text[i]));
+            }
             return sb.ToString();
         }
 

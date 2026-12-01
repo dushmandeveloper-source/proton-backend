@@ -22,9 +22,25 @@
         return false;
     }
 
+    // Vectors typed as plain text: a letter + combining arrow (a\u20D7). Most
+    // fonts draw the bare arrow beside the letter or as a box, so draw it as
+    // \vec{a} (or \overrightarrow{AB} for two capitals) — same rule as the
+    // Word importer, for questions saved before it did this. Existing
+    // \(...\) maths is left alone.
+    const ARROWS = /[\u20D7\u20D1\u20D6\u20E1]/;
+    const VECTOR = /(^|[^\p{L}])(\p{Lu}\p{Lu})([\u20D7\u20D1\u20D6\u20E1])|(\p{L})([\u20D7\u20D1\u20D6\u20E1])/gu;
+    const arrowCmd = (a, wide) => a === '\u20D6' ? '\\overleftarrow' : a === '\u20E1' ? '\\overleftrightarrow' : wide ? '\\overrightarrow' : '\\vec';
+    function vectorsToLatex(s) {
+        if (!ARROWS.test(s)) return s;
+        return s.split(/(\\\([\s\S]*?\\\))/).map(p => p.startsWith('\\(') ? p : p.replace(VECTOR,
+            (m, pre, pair, a1, one, a2) => pair
+                ? pre + '\\(' + arrowCmd(a1, true) + '{' + pair + '}\\)'
+                : '\\(' + arrowCmd(a2, false) + '{' + one + '}\\)')).join('');
+    }
+
     function renderMixedLatex(latex, el) {
         el.classList.add('katex-wrap');
-        latex = latex || '';
+        latex = vectorsToLatex(latex || '');
         // Plain text (the common case): no KaTeX at all — wraps naturally and
         // uses the page font.
         if (typeof katex === 'undefined' || !/[\\$]/.test(latex)) { el.textContent = latex; return; }

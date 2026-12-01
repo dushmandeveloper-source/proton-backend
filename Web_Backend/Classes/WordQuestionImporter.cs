@@ -16,7 +16,8 @@ namespace Web_Backend.Classes
     //   Marks: 2 / 分值：2                   optional
     //   Type: Written                       optional; a question with no options is Written
     //   Explanation: ... / 解析：...          ignored up to the next question
-    // Pictures in a question become its image; Word equations become \(LaTeX\).
+    // Pictures in a question become its image; Word equations become \(LaTeX\);
+    // plain-text vectors (a⃗, AB⃗, a + superscript →) become \(\vec{a}\) / \(\overrightarrow{AB}\).
     // Nothing is saved here — the result goes to a review screen first.
     public static class WordQuestionImporter
     {
@@ -306,7 +307,42 @@ namespace Web_Backend.Classes
         {
             s = s.Replace(' ', ' ').Replace('\t', ' ');
             s = Regex.Replace(s, @"[ 　]{2,}", " ");
-            return s.Trim(' ', '　', '​');
+            s = s.Trim(' ', '　', '​', '﻿', '⁠');
+            return VectorNotation.ToLatex(s);
+        }
+
+        // Vectors typed as plain text: a letter followed by a combining arrow
+        // (a⃗ = "a" + U+20D7, what ChatGPT/Claude and Word's symbol picker give).
+        // Browsers and the app draw the bare combining arrow beside the letter or
+        // as a dotted box, so it becomes \(\vec{a}\), which KaTeX/flutter_math draw
+        // properly. "AB⃗" (two capitals, the geometry form) → \(\overrightarrow{AB}\).
+        // Text already inside \(...\) is left alone.
+        internal static class VectorNotation
+        {
+            public static readonly char[] Arrows = { '⃗', '⃑', '⃖', '⃡' };
+            private static readonly Regex MathSegment = new(@"(\\\([\s\S]*?\\\))", RegexOptions.Compiled);
+            private static readonly Regex Vector = new(@"(?<!\p{L})(\p{Lu}\p{Lu})([⃗⃑⃖⃡])|(\p{L})([⃗⃑⃖⃡])", RegexOptions.Compiled);
+
+            public static string ToLatex(string s)
+            {
+                if (s.IndexOfAny(Arrows) < 0) return s;
+                var parts = MathSegment.Split(s);
+                for (var i = 0; i < parts.Length; i++)
+                {
+                    if (parts[i].StartsWith("\\(")) continue;
+                    parts[i] = Vector.Replace(parts[i], m => m.Groups[1].Success
+                        ? "\\(" + Command(m.Groups[2].Value[0], true) + "{" + m.Groups[1].Value + "}\\)"
+                        : "\\(" + Command(m.Groups[4].Value[0], false) + "{" + OmmlToLatex.Escape(m.Groups[3].Value).Trim() + "}\\)");
+                }
+                return string.Concat(parts);
+            }
+
+            public static string Command(char arrow, bool wide) => arrow switch
+            {
+                '⃖' => @"\overleftarrow",
+                '⃡' => @"\overleftrightarrow",
+                _ => wide ? @"\overrightarrow" : @"\vec"
+            };
         }
 
         // ---------------------------------------------------------------
@@ -402,7 +438,11 @@ namespace Web_Backend.Classes
                 }
                 var s = buf.ToString();
                 if (s.Length == 0) return;
-                if (vert == W.VerticalPositionValues.Superscript) s = Scripts.Super(s);
+                // A raised arrow typed after a letter (a + superscript →) is a vector.
+                if (vert == W.VerticalPositionValues.Superscript && s.Trim() is "→" or "⟶" or "\u20D7" or "\u20D1"
+                    && sb.Length > 0 && char.IsLetter(sb[^1]))
+                    s = "\u20D7";
+                else if (vert == W.VerticalPositionValues.Superscript) s = Scripts.Super(s);
                 else if (vert == W.VerticalPositionValues.Subscript) s = Scripts.Sub(s);
                 sb.Append(s);
             }
