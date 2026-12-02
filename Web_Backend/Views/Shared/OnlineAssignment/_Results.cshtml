@@ -4,11 +4,15 @@
     var e = Model.Exam;
     var states = ViewBag.States as Dictionary<string, string> ?? new(); // 0127
     var multi = e.MaxAttempts > 1;
+    // Opened from a classroom? Go back there, not to the assignments list.
+    var backParam = Context.Request.Query["back"].ToString();
+    var hasBack = Url.IsLocalUrl(backParam);
+    var backUrl = hasBack ? backParam : Url.Action("Index", new { scheduleId = Model.Batch.ScheduleID });
 }
 
 <div class="max-w-5xl mx-auto space-y-6 page-enter">
     <div class="flex items-center gap-3">
-        <a href="@Url.Action("Index", new { scheduleId = Model.Batch.ScheduleID })" title="Back to assignments" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"><i data-lucide="arrow-left" class="w-5 h-5"></i></a>
+        <a id="oa-results-back" href="@backUrl" title="Back" class="p-2 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"><i data-lucide="arrow-left" class="w-5 h-5"></i></a>
         <div class="min-w-0">
             <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100 tracking-tight truncate">@e.ExamTitle</h2>
             <p class="text-slate-500 dark:text-slate-400 text-sm">Submissions &middot; due @(e.DueDate.HasValue ? Web_Backend.Classes.ScheduleTime.DualDateTime(e.DueDate.Value, e.AssignmentTimeZone) : "") &middot; @e.TotalMarks.ToString("0.##") marks</p>
@@ -79,3 +83,14 @@
         }
     </div>
 </div>
+
+<script>
+    // Remember the classroom origin so returning here from a submission still goes back to the classroom.
+    (function () {
+        var key = 'oa-back-@e.ExamID', link = document.getElementById('oa-results-back');
+        try {
+            @if (hasBack) { <text>sessionStorage.setItem(key, @Html.Raw(System.Text.Json.JsonSerializer.Serialize(backUrl)));</text> }
+            else { <text>var b = sessionStorage.getItem(key); if (b && b.charAt(0) === '/' && b.charAt(1) !== '/') link.href = b;</text> }
+        } catch (_) { }
+    })();
+</script>

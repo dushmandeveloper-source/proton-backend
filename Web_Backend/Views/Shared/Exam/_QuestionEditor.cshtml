@@ -125,8 +125,8 @@
     <!-- Import from Word: upload → review/fix → import (logic in wwwroot/js/exam-import.js) -->
     <div id="wi-modal" data-exam-id="@e.ExamID" data-template-url="@Url.Action("WordTemplate", qCtrl)" data-read-url="@Url.Action("ReadWord", qCtrl)" data-import-url="@Url.Action("ImportQuestions", qCtrl)"
          class="hidden fixed inset-0 z-[85] flex items-center justify-center bg-black/40 backdrop-blur-sm p-2 sm:p-4">
-        <div class="w-full max-w-5xl max-h-[94vh] flex flex-col rounded-[24px] bg-white dark:bg-slate-900 shadow-xl border border-slate-100 dark:border-slate-700 overflow-hidden">
-            <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3">
+        <div class="w-full max-w-5xl max-h-[94vh] flex flex-col rounded-[24px] bg-white dark:bg-slate-900 shadow-xl border border-slate-100 dark:border-slate-700 overflow-clip">
+            <div class="shrink-0 px-6 py-4 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3">
                 <div>
                     <h3 class="text-lg font-semibold text-slate-800 dark:text-slate-100">Import questions from Word</h3>
                     <p id="wi-subtitle" class="text-xs text-slate-500 dark:text-slate-400">Step 1 of 2 — choose the file</p>
@@ -232,7 +232,7 @@ MY QUESTIONS:
 
             <!-- Step 2: review -->
             <div id="wi-step-review" class="hidden flex-1 min-h-0 flex flex-col">
-                <div class="px-6 py-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                <div class="shrink-0 px-6 py-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/60 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
                     <span id="wi-summary" class="font-medium text-slate-700 dark:text-slate-200"></span>
                     <label class="flex items-center gap-2 text-slate-600 dark:text-slate-300">
                         Marks for all
@@ -247,7 +247,7 @@ MY QUESTIONS:
                 <div id="wi-list" class="flex-1 overflow-y-auto px-6 py-4 space-y-4"></div>
             </div>
 
-            <div class="px-6 py-4 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+            <div class="shrink-0 px-6 py-4 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-100 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
                 <p id="wi-footer-note" class="text-xs text-slate-500 dark:text-slate-400"></p>
                 <div class="flex gap-2 ml-auto">
                     <button type="button" id="wi-back" onclick="wiBack()" class="hidden px-4 py-2 rounded-xl font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 text-sm">Choose another file</button>

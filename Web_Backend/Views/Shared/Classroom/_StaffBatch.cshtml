@@ -289,7 +289,7 @@
                                     <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Due @(a.DueDate.HasValue ? Web_Backend.Classes.ScheduleTime.DualDateTime(a.DueDate.Value, a.AssignmentTimeZone) : "") &middot; @a.QuestionCount question@(a.QuestionCount == 1 ? "" : "s") &middot; @a.TotalMarks.ToString("0.##") marks</p>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <a href="@Url.Action("Results", "OnlineAssignment", new { id = a.ExamID })" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#7c3aed] text-white hover:bg-[#6d28d9]">Submissions</a>
+                                    <a href="@Url.Action("Results", "OnlineAssignment", new { id = a.ExamID, back = Context.Request.Path + Context.Request.QueryString })" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#7c3aed] text-white hover:bg-[#6d28d9]">Submissions</a>
                                     <a href="@Url.Action("Edit", "OnlineAssignment", new { id = a.ExamID, tab = "questions" })" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700">Questions</a>
                                     <a href="@Url.Action("Edit", "OnlineAssignment", new { id = a.ExamID })" class="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700">Edit</a>
                                 </div>
