@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
-  content: ['./Views/**/*.cshtml', './Areas/**/*.cshtml'],
+  content: ['./Views/**/*.cshtml', './Areas/**/*.cshtml', './wwwroot/js/audience-picker.js'],
   darkMode: 'class',
   theme: {
     extend: {

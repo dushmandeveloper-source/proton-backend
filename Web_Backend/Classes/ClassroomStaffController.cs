@@ -100,8 +100,8 @@ namespace Web_Backend.Classes
 
             // Online assignments (0117/0118) in the selected module.
             var examRep = HttpContext.RequestServices.GetRequiredService<IExamData>();
-            ViewBag.ModuleAssignments = (await examRep.GetList(new ExamSearchView { IsActive = "A" }))
-                .Where(x => x.IsAssignment && x.AssignmentScheduleID == id && (x.AssignmentModuleID ?? "") == (selected ?? ""))
+            ViewBag.ModuleAssignments = (await Web_Backend.Areas.StudentPortal.OnlineAssignmentRules.InModule(
+                    await examRep.GetList(new ExamSearchView { IsActive = "A" }), id, selected, examRep))
                 .OrderBy(x => x.DueDate).ToList();
             return View("Batch", vm);
         }

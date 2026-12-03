@@ -41,13 +41,23 @@ namespace Web_Backend.Areas.StudentPortal
             if (student.IsContentRestricted) return (new(), new());
             var batchIds = (await StudentBatches(student.StudentID, registrationRep, scheduleRep))
                 .Where(x => x.FullAccess).Select(x => x.Batch.ScheduleID).ToHashSet();
-            if (batchIds.Count == 0) return (new(), new());
 
             var cutoff = ScheduleTime.Now(ScheduleTime.China).AddDays(-recentDays); // approximate (zones differ by 2.5h)
             var redos = await RedosFor(student.StudentID, examRep);
-            var list = await OnlyAssigned((await examRep.GetList(new ExamSearchView { IsActive = "A" }))
-                .Where(x => x.IsAssignment && batchIds.Contains(x.AssignmentScheduleID) && (x.DueDate >= cutoff || (redos.TryGetValue(x.ExamID, out var rd) && rd.DueDate >= cutoff)))
-                .OrderBy(x => x.DueDate), student.StudentID, examRep);
+            var links = await LinksByExam(examRep);
+            var list = new List<Exam>();
+            foreach (var x in (await examRep.GetList(new ExamSearchView { IsActive = "A" }))
+                .Where(x => x.IsAssignment && (x.DueDate >= cutoff || (redos.TryGetValue(x.ExamID, out var rd) && rd.DueDate >= cutoff)))
+                .OrderBy(x => x.DueDate))
+            {
+                var l = links.GetValueOrDefault(x.ExamID) ?? new();
+                if (!await IsFor(x, l, student.StudentID, batchIds, examRep)) continue;
+                // shown from the student's side: their batch (and its module), "" = standalone
+                var mine = l.FirstOrDefault(k => batchIds.Contains(k.CourseScheduleID));
+                x.AssignmentScheduleID = mine?.CourseScheduleID ?? "";
+                x.AssignmentModuleID = mine?.ModuleID ?? "";
+                list.Add(x);
+            }
             var attempts = list.Count == 0 ? new Dictionary<string, ExamAttempt>() :
                 (await attemptRep.ListForStudent(student.StudentID))
                     .Where(a => a.Status != "Voided")
@@ -56,8 +66,40 @@ namespace Web_Backend.Areas.StudentPortal
             return (list, attempts);
         }
 
+        // 0131: assignment -> its batches (with the module in each).
+        public static async Task<Dictionary<string, List<AudienceLink>>> LinksByExam(IExamData examRep) =>
+            (await examRep.ListAssignmentLinks()).GroupBy(l => l.OwnerID).ToDictionary(g => g.Key, g => g.ToList());
+
+        // Who an assignment is for (0118 + 0131):
+        //  * chosen students -> only them; with batches they must also be in
+        //    one of those batches with full access, with none (standalone) not.
+        //  * no chosen students -> everyone with full access in one of its batches.
+        private static async Task<bool> IsFor(Exam exam, List<AudienceLink> links, string studentId, ISet<string> fullAccessBatchIds, IExamData examRep)
+        {
+            var chosen = await examRep.ListAssignmentStudents(exam.ExamID);
+            if (chosen.Count > 0 && !chosen.Any(c => c.StudentID == studentId)) return false;
+            if (links.Count == 0) return chosen.Count > 0;
+            return links.Any(l => fullAccessBatchIds.Contains(l.CourseScheduleID));
+        }
+
+        // 0131: assignments placed in one classroom batch + module (any of their batches).
+        public static async Task<List<Exam>> InModule(IEnumerable<Exam> exams, string scheduleId, string? moduleId, IExamData examRep)
+        {
+            var links = await LinksByExam(examRep);
+            var result = new List<Exam>();
+            foreach (var x in exams.Where(x => x.IsAssignment))
+            {
+                var l = links.GetValueOrDefault(x.ExamID)?.FirstOrDefault(k => k.CourseScheduleID == scheduleId);
+                if (l == null || (l.ModuleID ?? "") != (moduleId ?? "")) continue;
+                x.AssignmentScheduleID = scheduleId;   // this classroom's view of it
+                x.AssignmentModuleID = l.ModuleID ?? "";
+                result.Add(x);
+            }
+            return result;
+        }
+
         // 0118: an assignment limited to chosen students is only theirs;
-        // no chosen students = the whole batch.
+        // no chosen students = everyone in its batches.
         public static async Task<bool> IsAssignedTo(string examId, string studentId, IExamData examRep)
         {
             var chosen = await examRep.ListAssignmentStudents(examId);
@@ -72,6 +114,19 @@ namespace Web_Backend.Areas.StudentPortal
             return result;
         }
 
+        // 0131: show the assignment from the student's own side -- point
+        // AssignmentScheduleID/ModuleID at the student's batch among its batches
+        // (for back links and classroom links), "" when it's standalone for them.
+        public static async Task PointAtStudentBatch(Exam exam, string studentId, IExamData examRep,
+            ICourseRegistrationData registrationRep, ICourseScheduleData scheduleRep)
+        {
+            var links = await examRep.ListAssignmentLinks(exam.ExamID);
+            var mine = (await StudentBatches(studentId, registrationRep, scheduleRep)).Select(x => x.Batch.ScheduleID).ToHashSet();
+            var link = links.FirstOrDefault(l => mine.Contains(l.CourseScheduleID));
+            exam.AssignmentScheduleID = link?.CourseScheduleID ?? "";
+            exam.AssignmentModuleID = link?.ModuleID ?? "";
+        }
+
         // Null when the student may open the assignment now, otherwise why not.
         public static async Task<string?> WhyCannotStart(Exam exam, Student student, IExamData examRep,
             ICourseRegistrationData registrationRep, ICourseScheduleData scheduleRep, IExamAttemptData? attemptRep = null)
@@ -83,12 +138,23 @@ namespace Web_Backend.Areas.StudentPortal
             if (student.IsContentRestricted)
                 return "Your account is still being verified.";
 
-            var entry = (await StudentBatches(student.StudentID, registrationRep, scheduleRep))
-                .FirstOrDefault(x => x.Batch.ScheduleID == exam.AssignmentScheduleID);
-            if (entry.Batch == null)
-                return "You are not enrolled in this assignment's class.";
-            if (!entry.FullAccess)
-                return "This assignment unlocks once your course fee is paid or full access is granted.";
+            // 0131: in one of its batches with full access -- unless it's
+            // standalone (no batches), where being chosen is enough.
+            var links = await examRep.ListAssignmentLinks(exam.ExamID);
+            if (links.Count == 0)
+            {
+                if ((await examRep.ListAssignmentStudents(exam.ExamID)).Count == 0)
+                    return "This assignment is not set for you.";
+            }
+            else
+            {
+                var mine = (await StudentBatches(student.StudentID, registrationRep, scheduleRep))
+                    .Where(x => links.Any(l => l.CourseScheduleID == x.Batch.ScheduleID)).ToList();
+                if (mine.Count == 0)
+                    return "You are not enrolled in this assignment's class.";
+                if (!mine.Any(x => x.FullAccess))
+                    return "This assignment unlocks once your course fee is paid or full access is granted.";
+            }
 
             // Open/Due are wall-clock in the assignment's own zone (0122).
             var now = ScheduleTime.Now(exam.AssignmentTimeZone);

@@ -44,7 +44,7 @@ namespace Web_Backend.Classes
         // New exam schedule, or an edit that changed its timing. Recipients:
         // the selected students, else the linked batch (no batch: nobody --
         // there is no recipient list for "everyone").
-        public Task ExamScheduled(ExamSchedule saved, bool isNew, List<string> pickedStudentIds) => Safe(async () =>
+        public Task ExamScheduled(ExamSchedule saved, bool isNew, List<string> pickedStudentIds, List<string>? batchIds = null) => Safe(async () =>
         {
             var exam = await examRep.Get(saved.ExamID);
             var name = exam?.ExamTitle ?? "An exam";
@@ -56,8 +56,10 @@ namespace Web_Backend.Classes
 
             if (pickedStudentIds.Count > 0)
                 await NotifyStudents(pickedStudentIds, type, title, body, link, saved.ScheduleID);
-            else if (!string.IsNullOrEmpty(saved.CourseScheduleID))
-                await notifier.NotifyScheduleStudents(saved.CourseScheduleID, type, title, body, link, saved.ScheduleID);
+            else
+                // 0131: every linked batch (a student in two of them gets one notice per batch -- rare)
+                foreach (var b in (batchIds ?? new List<string> { saved.CourseScheduleID }).Where(x => !string.IsNullOrEmpty(x)).Distinct())
+                    await notifier.NotifyScheduleStudents(b, type, title, body, link, saved.ScheduleID);
         });
 
         // Batch timing / link changed in a full save.

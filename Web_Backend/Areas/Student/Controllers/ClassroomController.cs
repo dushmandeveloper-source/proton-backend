@@ -139,8 +139,8 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
             // Online assignments (0117) for this batch, with the student's
             // latest attempt at each (resume / submitted / released).
             // Only the selected module's (0118), and only ones set for this student.
-            ViewBag.OnlineAssignments = await OnlineAssignmentRules.OnlyAssigned((await examRep.GetList(new ExamSearchView { IsActive = "A" }))
-                .Where(x => x.IsAssignment && x.AssignmentScheduleID == id && (x.AssignmentModuleID ?? "") == (selected ?? ""))
+            ViewBag.OnlineAssignments = await OnlineAssignmentRules.OnlyAssigned(
+                (await OnlineAssignmentRules.InModule(await examRep.GetList(new ExamSearchView { IsActive = "A" }), id, selected, examRep))
                 .OrderBy(x => x.DueDate), student.StudentID, examRep);
             ViewBag.AssignmentRedos = await OnlineAssignmentRules.RedosFor(student.StudentID, examRep);
             ViewBag.AssignmentProgress = await OnlineAssignmentRules.ProgressFor(student.StudentID,

@@ -147,8 +147,13 @@ namespace Web_Backend.Areas.Admin.Data
         private async Task<List<ExamSchedule>> Stamp(List<ExamSchedule> list)
         {
             var zones = await ScheduleTime.Zones(db);
+            // 0131: batch links, one call for the whole list.
+            var links = list.Count == 0 ? new List<AudienceLink>()
+                : await db.GetList<AudienceLink, object>("edu.ExamScheduleBatch_List", new { APIKey = AppData.GetAPIKey(), ScheduleID = list.Count == 1 ? list[0].ScheduleID : null });
+            var byOwner = links.GroupBy(l => l.OwnerID).ToDictionary(g => g.Key, g => g.ToList());
             foreach (var s in list)
             {
+                s.Links = byOwner.TryGetValue(s.ScheduleID, out var l) ? l : new List<AudienceLink>();
                 s.TimeZone = zones.TryGetValue("Exam:" + s.ScheduleID, out var z) ? z : ScheduleTime.SriLanka;
                 foreach (var seg in s.Segments) seg.Zone = s.TimeZone;
             }

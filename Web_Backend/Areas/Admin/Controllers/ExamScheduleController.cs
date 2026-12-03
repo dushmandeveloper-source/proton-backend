@@ -17,9 +17,11 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly IUserData userRep;
         private readonly IHolidayEventData holidayRep;
         private readonly ICourseScheduleData courseScheduleRep;
+        private readonly IAudienceData audienceRep;
 
-        public ExamScheduleController(IExamScheduleData rep, IExamData examRep, IUserData userRep, IHolidayEventData holidayRep, ICourseScheduleData courseScheduleRep)
+        public ExamScheduleController(IExamScheduleData rep, IExamData examRep, IUserData userRep, IHolidayEventData holidayRep, ICourseScheduleData courseScheduleRep, IAudienceData audienceRep)
         {
+            this.audienceRep = audienceRep;
             this.rep = rep;
             this.examRep = examRep;
             this.userRep = userRep;
@@ -39,6 +41,14 @@ namespace Web_Backend.Areas.Admin.Controllers
             // Batches (edu.CourseSchedule rows) an exam sitting can optionally
             // be linked to — e.g. a CSCA exam tied to a specific course intake.
             ViewBag.Batches = await courseScheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" });
+            // 0131: "Who sits this exam" picker -- any batch of any course, or picked students.
+            ViewBag.Audience = new AudiencePickerModel
+            {
+                FieldName = "AudienceJSON",
+                Noun = "exam",
+                Batches = (List<CourseSchedule>)ViewBag.Batches,
+                Students = await audienceRep.Students()
+            };
 
             // Calendar tab needs the full unfiltered-by-date set (it does its
             // own month navigation client-side), so KeyW/ExamID/showInactive
@@ -89,7 +99,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> Save(ExamSchedule form, string SegmentJSON = "[]", string InstructorUserIDsJSON = "[]", string StudentIDsJSON = "[]")
+        public async Task<IActionResult> Save(ExamSchedule form, string SegmentJSON = "[]", string InstructorUserIDsJSON = "[]", string AudienceJSON = "")
         {
             var isNew = string.IsNullOrEmpty(form.ScheduleID);
             Auth.CheckPermission(PermissionCode.Exams, isNew ? 'A' : 'E');
@@ -110,25 +120,32 @@ namespace Web_Backend.Areas.Admin.Controllers
                 }
                 form.Instructors = await ResolveInstructors(InstructorUserIDsJSON);
                 form.IsActive = isNew ? "A" : form.IsActive;
+
+                // 0131: who sits it -- batches (optionally only ticked students)
+                // or picked students with no batch. Checked again here.
+                var batches = await courseScheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" });
+                var (pickedBatches, picked, audienceError) = AudienceRules.Clean(AudienceSelection.Parse(AudienceJSON), batches, await audienceRep.Students(), null, false);
+                if (audienceError != null)
+                {
+                    TempData["ErrorMessage"] = audienceError;
+                    return RedirectToAction("Index");
+                }
+                form.CourseScheduleID = pickedBatches.FirstOrDefault()?.Id ?? "";
+
                 // Timing before the edit, to notify students only when it changed.
                 var before = isNew ? null : StudentNotices.Timing((await rep.Get(form.ScheduleID))?.Segments);
                 var savedId = await rep.AddEdit(form);
                 if (string.IsNullOrEmpty(savedId)) savedId = form.ScheduleID;
 
-                // Optional subset of the batch (empty / no batch = everyone).
-                // Only students actually registered in the chosen batch count.
-                var picked = JsonSerializer.Deserialize<List<string>>(StudentIDsJSON ?? "[]") ?? new List<string>();
-                if (string.IsNullOrEmpty(form.CourseScheduleID)) picked.Clear();
-                else if (picked.Count > 0)
+                if (!string.IsNullOrEmpty(savedId))
                 {
-                    var eligible = (await rep.BatchStudents(form.CourseScheduleID)).Select(s => s.StudentID).ToHashSet();
-                    picked = picked.Where(eligible.Contains).ToList();
+                    await audienceRep.SetExamScheduleBatches(savedId, pickedBatches.Select(b => b.Id));
+                    await rep.SetStudents(savedId, picked);
                 }
-                if (!string.IsNullOrEmpty(savedId)) await rep.SetStudents(savedId, picked);
                 if (!string.IsNullOrEmpty(savedId) && (isNew || before != StudentNotices.Timing(form.Segments)))
                 {
                     form.ScheduleID = savedId;
-                    await HttpContext.RequestServices.GetRequiredService<StudentNotices>().ExamScheduled(form, isNew, picked);
+                    await HttpContext.RequestServices.GetRequiredService<StudentNotices>().ExamScheduled(form, isNew, picked, pickedBatches.Select(b => b.Id).ToList());
                 }
                 TempData["SuccessMessage"] = isNew ? "Schedule created." : "Schedule saved.";
             }

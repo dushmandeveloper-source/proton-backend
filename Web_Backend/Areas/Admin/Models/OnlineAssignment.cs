@@ -37,6 +37,9 @@ namespace Web_Backend.Areas.Admin.Models
         public string Audience { get; set; } = "batch";
         public List<string> StudentIDs { get; set; } = new();
 
+        // 0131: the "Who takes it" picker (batches + modules, or picked students).
+        public string AudienceJSON { get; set; } = "";
+
         public bool IsNew => string.IsNullOrEmpty(ExamID);
     }
 
@@ -48,6 +51,7 @@ namespace Web_Backend.Areas.Admin.Models
         public int AwaitingMarks { get; set; }
         public int Released { get; set; }
         public List<ExamScheduleStudentRow> SelectedStudents { get; set; } = new();
+        public List<Web_Backend.Classes.AudienceLink> Links { get; set; } = new(); // 0131
     }
 
     public class OnlineAssignmentListViewModel
@@ -70,6 +74,7 @@ namespace Web_Backend.Areas.Admin.Models
         public List<ExamScheduleStudentRow> Roster { get; set; } = new();
         public List<BatchModule> Modules { get; set; } = new();
         public List<AppUser> Lecturers { get; set; } = new(); // every lecturer/instructor (name + email)
+        public Web_Backend.Classes.AudiencePickerModel Audience { get; set; } = new(); // 0131
     }
 
     public class OnlineAssignmentResultsViewModel

@@ -112,6 +112,9 @@ namespace Web_Backend.Areas.Admin.Data
         public Task<List<AssignmentDone>> ListAssignmentDone(string? examId = null, string? studentId = null) =>
             db.GetList<AssignmentDone, object>("edu.ExamAssignmentDone_List", new { APIKey = AppData.GetAPIKey(), ExamID = examId, StudentID = studentId });
 
+        public Task<List<Web_Backend.Classes.AudienceLink>> ListAssignmentLinks(string? examId = null) =>
+            db.GetList<Web_Backend.Classes.AudienceLink, object>("edu.ExamAssignmentBatch_List", new { APIKey = AppData.GetAPIKey(), ExamID = examId });
+
         public Task<List<ExamScheduleStudentRow>> ListAssignmentStudents(string examId) =>
             db.GetList<ExamScheduleStudentRow, object>("edu.ExamAssignmentStudent_List", new { APIKey = AppData.GetAPIKey(), ExamID = examId });
 

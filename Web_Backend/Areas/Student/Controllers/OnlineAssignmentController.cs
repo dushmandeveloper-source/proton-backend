@@ -30,8 +30,10 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
             this.scheduleRep = scheduleRep;
         }
 
+        // Back to the student's own classroom of this assignment (0131: it may
+        // be in several batches, or none -- then the assignments list).
         private IActionResult BackToClass(Exam? exam) => string.IsNullOrEmpty(exam?.AssignmentScheduleID)
-            ? RedirectToAction("Index", "Classroom")
+            ? RedirectToAction("Index")
             : RedirectToAction("Batch", "Classroom", new { id = exam.AssignmentScheduleID });
 
         [HttpPost, ValidateAntiForgeryToken]
@@ -48,6 +50,7 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
                 TempData["ErrorMessage"] = "Assignment not found.";
                 return RedirectToAction("Index", "Classroom");
             }
+            await OnlineAssignmentRules.PointAtStudentBatch(exam, student.StudentID, examRep, registrationRep, scheduleRep);
 
             // Resume an attempt already in progress (it expires at the due date).
             var inProgress = (await attemptRep.ListForStudent(student.StudentID))
@@ -90,6 +93,7 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
                 TempData["ErrorMessage"] = "Assignment not found.";
                 return RedirectToAction("Index", "Classroom");
             }
+            await OnlineAssignmentRules.PointAtStudentBatch(exam, student.StudentID, examRep, registrationRep, scheduleRep);
             var p = (await OnlineAssignmentRules.ProgressFor(student.StudentID, new[] { exam }, attemptRep, examRep)).GetValueOrDefault(examId);
             if (p?.Latest == null || !p.Finished)
             {
@@ -152,6 +156,7 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
             var exam = await examRep.Get(attempt.ExamID);
             if (exam == null || !exam.IsAssignment)
                 return RedirectToAction("Result", "ExamAttempt", new { attemptId });
+            await OnlineAssignmentRules.PointAtStudentBatch(exam, student.StudentID, examRep, registrationRep, scheduleRep);
             if (attempt.IsInProgress)
                 return RedirectToAction("Take", new { attemptId });
 
@@ -217,6 +222,7 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
             var exam = await examRep.Get(attempt.ExamID);
             if (exam == null || !exam.IsAssignment)
                 return RedirectToAction("Take", "ExamAttempt", new { attemptId });
+            await OnlineAssignmentRules.PointAtStudentBatch(exam, student.StudentID, examRep, registrationRep, scheduleRep);
 
             if (!attempt.IsInProgress)
                 return RedirectToAction("Result", "ExamAttempt", new { attemptId });

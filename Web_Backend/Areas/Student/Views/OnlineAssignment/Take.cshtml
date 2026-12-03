@@ -15,7 +15,7 @@
 <script defer src="~/js/exam-math.js" asp-append-version="true"></script>
 
 <div class="max-w-3xl mx-auto space-y-5 page-enter pb-24">
-    <a id="leave-link" asp-controller="Classroom" asp-action="Batch" asp-route-id="@exam.AssignmentScheduleID"
+    <a id="leave-link" href="@(string.IsNullOrEmpty(exam.AssignmentScheduleID) ? Url.Action("Index", "OnlineAssignment") : Url.Action("Batch", "Classroom", new { id = exam.AssignmentScheduleID }))"
        class="text-xs text-slate-500 hover:text-[#7c3aed] inline-flex items-center gap-1">
         <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Leave assignment
     </a>

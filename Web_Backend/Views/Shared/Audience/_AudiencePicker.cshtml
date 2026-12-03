@@ -1,0 +1,114 @@
+@model Web_Backend.Classes.AudiencePickerModel
+@* 0131: "Who takes it" -- batches (one or many, any course, optionally only
+   ticked students) or hand-picked students with no batch. Rendered by
+   wwwroot/js/audience-picker.js from the JSON below; posts one hidden field
+   (Model.FieldName) that the server re-checks (AudienceRules.Clean). *@
+@{
+    var data = new
+    {
+        noun = Model.Noun,
+        showModules = Model.ShowModules,
+        home = Model.HomeBatchID,
+        readOnly = Model.ReadOnly,
+        batches = Model.Batches.Select(b => new { id = b.ScheduleID, name = b.ScheduleName, courseId = b.CourseID, course = b.CourseTitle }),
+        modules = Model.Modules.Select(m => new { id = m.ModuleID, batch = m.ScheduleID, name = m.ModuleName + (m.ModuleDate.HasValue ? " — " + m.ModuleDate.Value.ToString("MMM d") : "") }),
+        students = Model.Students.GroupBy(s => s.StudentID).Select(g => new
+        {
+            id = g.Key,
+            name = g.First().FullName,
+            email = g.First().Email,
+            batches = g.Where(x => x.BatchID != null).Select(x => x.BatchID).Distinct()
+        }),
+        selection = Model.Selection
+    };
+}
+<div class="aud-picker" data-field="@Model.FieldName">
+    <input type="hidden" name="@Model.FieldName" class="aud-value" value="@Model.Selection.ToJson()" />
+    <script type="application/json" class="aud-data">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(data).Replace("</", "<\\/"))</script>
+
+    @* Mode switch *@
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Who takes it">
+        <label class="cursor-pointer">
+            <input type="radio" name="@(Model.FieldName)_mode" value="batches" class="peer sr-only aud-mode" />
+            <span class="flex items-start gap-3 p-4 h-full rounded-2xl border border-slate-200 dark:border-slate-700 peer-checked:border-[#7c3aed] peer-checked:bg-purple-50 dark:peer-checked:bg-purple-950/40 peer-focus-visible:ring-2 peer-focus-visible:ring-[#7c3aed]/40 hover:border-purple-300 dark:hover:border-purple-700 transition-colors">
+                <i data-lucide="layers" class="w-5 h-5 text-[#7c3aed] dark:text-purple-300 mt-0.5 flex-shrink-0"></i>
+                <span><span class="block text-sm font-semibold text-slate-800 dark:text-slate-100">Batches</span><span class="block text-xs text-slate-500 dark:text-slate-400">One or more batches, from any course</span></span>
+            </span>
+        </label>
+        <label class="cursor-pointer">
+            <input type="radio" name="@(Model.FieldName)_mode" value="students" class="peer sr-only aud-mode" />
+            <span class="flex items-start gap-3 p-4 h-full rounded-2xl border border-slate-200 dark:border-slate-700 peer-checked:border-[#7c3aed] peer-checked:bg-purple-50 dark:peer-checked:bg-purple-950/40 peer-focus-visible:ring-2 peer-focus-visible:ring-[#7c3aed]/40 hover:border-purple-300 dark:hover:border-purple-700 transition-colors">
+                <i data-lucide="user-check" class="w-5 h-5 text-[#7c3aed] dark:text-purple-300 mt-0.5 flex-shrink-0"></i>
+                <span><span class="block text-sm font-semibold text-slate-800 dark:text-slate-100">Specific students</span><span class="block text-xs text-slate-500 dark:text-slate-400">Pick students directly — no batch needed</span></span>
+            </span>
+        </label>
+    </div>
+
+    @* ---------- Batches ---------- *@
+    <div class="aud-pane-batches mt-4 space-y-4">
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <div class="p-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex flex-col sm:flex-row gap-2">
+                <div class="aud-combo flex-1" data-role="b-course" data-placeholder="All courses"></div>
+                <div class="relative flex-1">
+                    <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                    <input type="search" class="aud-b-search w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/40 focus:border-[#7c3aed]" placeholder="Search batch or course" aria-label="Search batches" />
+                </div>
+            </div>
+            <div class="aud-b-list max-h-80 overflow-y-auto overscroll-contain"></div>
+            <div class="px-4 py-2 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-700 flex items-center justify-between gap-2">
+                <span class="aud-b-count"></span>
+                <button type="button" class="aud-b-clear text-[#7c3aed] dark:text-purple-300 hover:underline font-medium">Clear</button>
+            </div>
+        </div>
+
+        <div class="aud-narrow-wrap">
+            <p class="text-sm font-medium text-slate-700 dark:text-slate-200 mb-2">Which students in these batches?</p>
+            <div class="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700" role="radiogroup" aria-label="Students in the batches">
+                @foreach (var (v, label) in new[] { ("all", "Everyone in these batches"), ("some", "Only selected students") })
+                {
+                    <label class="cursor-pointer">
+                        <input type="radio" name="@(Model.FieldName)_narrow" value="@v" class="peer sr-only aud-narrow" />
+                        <span class="block px-3 py-1.5 rounded-lg text-sm font-medium text-slate-500 dark:text-slate-400 transition-colors hover:text-slate-800 dark:hover:text-slate-100 peer-checked:bg-white dark:peer-checked:bg-slate-900 peer-checked:text-[#7c3aed] dark:peer-checked:text-purple-300 peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-[#7c3aed]/50">@label</span>
+                    </label>
+                }
+            </div>
+            <div class="aud-roster mt-3 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+                <div class="p-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60">
+                    <div class="relative">
+                        <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                        <input type="search" class="aud-r-search w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/40 focus:border-[#7c3aed]" placeholder="Search name or email" aria-label="Search students" />
+                    </div>
+                </div>
+                <div class="aud-r-list max-h-80 overflow-y-auto overscroll-contain"></div>
+                <p class="px-4 py-2 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-700"><span class="aud-r-count">0</span> selected</p>
+            </div>
+        </div>
+    </div>
+
+    @* ---------- Specific students ---------- *@
+    <div class="aud-pane-students mt-4 hidden">
+        <div class="aud-s-chips flex flex-wrap gap-1.5 mb-2"></div>
+        <div class="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
+            <div class="p-3 border-b border-slate-100 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div class="aud-combo" data-role="s-course" data-placeholder="All courses"></div>
+                <div class="aud-combo" data-role="s-batch" data-placeholder="All batches"></div>
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                    <input type="search" class="aud-s-search w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#7c3aed]/40 focus:border-[#7c3aed]" placeholder="Name or email" aria-label="Search students" />
+                </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 px-4 py-2 border-b border-slate-100 dark:border-slate-700 text-xs">
+                <span class="aud-s-shown text-slate-500 dark:text-slate-400"></span>
+                <span class="flex gap-3">
+                    <button type="button" class="aud-s-all text-[#7c3aed] dark:text-purple-300 hover:underline font-medium">Select all shown</button>
+                    <button type="button" class="aud-s-none text-slate-500 dark:text-slate-400 hover:underline font-medium">Clear</button>
+                </span>
+            </div>
+            <div class="aud-s-list max-h-80 overflow-y-auto overscroll-contain divide-y divide-slate-100 dark:divide-slate-700"></div>
+            <p class="px-4 py-2 text-xs text-slate-500 dark:text-slate-400 border-t border-slate-100 dark:border-slate-700"><span class="aud-s-count">0</span> selected</p>
+        </div>
+    </div>
+
+    <p class="aud-summary mt-3 text-xs font-medium text-[#7c3aed] dark:text-purple-300 flex items-center gap-1.5"></p>
+</div>
+<script src="~/js/audience-picker.js" asp-append-version="true"></script>

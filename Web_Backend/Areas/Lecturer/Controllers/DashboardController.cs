@@ -93,10 +93,12 @@ namespace Web_Backend.Areas.LecturerPortal.Controllers
                 var attemptRep = services.GetRequiredService<IExamAttemptData>();
                 var myBatchIds = (await scheduleRep.GetListForInstructor(userId)).Select(b => b.ScheduleID).ToHashSet();
                 var markers = (await examRep.ListAssignmentMarkers()).GroupBy(m => m.ExamID).ToDictionary(g => g.Key, g => g.Select(m => m.UserID).ToHashSet());
+                // 0131: an assignment set for any of my batches counts too.
+                var linked = (await examRep.ListAssignmentLinks()).Where(l => myBatchIds.Contains(l.CourseScheduleID)).Select(l => l.OwnerID).ToHashSet();
                 var mine = (await examRep.GetList(new ExamSearchView { IsActive = "A" }))
                     .Where(e => e.IsAssignment && (markers.TryGetValue(e.ExamID, out var m)
                         ? m.Contains(userId)
-                        : myBatchIds.Contains(e.AssignmentScheduleID)))
+                        : myBatchIds.Contains(e.AssignmentScheduleID) || linked.Contains(e.ExamID)))
                     .ToDictionary(e => e.ExamID, e => e);
                 var assignmentAttempts = mine.Count == 0 ? new List<ExamAttempt>() :
                     (await attemptRep.ListAllForAdmin()).Where(a => mine.ContainsKey(a.ExamID)).ToList();

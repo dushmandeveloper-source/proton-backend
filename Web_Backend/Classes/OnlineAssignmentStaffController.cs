@@ -71,8 +71,10 @@ namespace Web_Backend.Classes
             // marker (review/marking only -- not editing; see FindSubmission).
             var markedByMe = (await examRep.ListAssignmentMarkers())
                 .Where(m => m.UserID == Auth.GetUserId()).Select(m => m.ExamID).ToHashSet();
+            var linkedToMine = (await examRep.ListAssignmentLinks())
+                .Where(l => batches.ContainsKey(l.CourseScheduleID)).Select(l => l.OwnerID).ToHashSet(); // 0131
             var exams = (await examRep.GetList(new ExamSearchView { IsActive = "A" }))
-                .Where(x => x.IsAssignment && (batches.ContainsKey(x.AssignmentScheduleID) || markedByMe.Contains(x.ExamID)))
+                .Where(x => x.IsAssignment && (batches.ContainsKey(x.AssignmentScheduleID) || linkedToMine.Contains(x.ExamID) || markedByMe.Contains(x.ExamID)))
                 .ToDictionary(x => x.ExamID, x => x);
             foreach (var sid in exams.Values.Select(x => x.AssignmentScheduleID).Where(s => !batches.ContainsKey(s)).Distinct().ToList())
             {
@@ -86,6 +88,10 @@ namespace Web_Backend.Classes
             var states = await OnlineAssignmentRules.Classify(exams.Values, all, examRep);
             var attempts = all.Where(a => states.GetValueOrDefault(a.AttemptID) == "final")
                 .OrderByDescending(a => a.SubmittedDate).ToList();
+            // 0131: a lecturer of another linked batch sees only their own students' work.
+            var limits = new Dictionary<string, HashSet<string>?>();
+            foreach (var x in exams.Values) limits[x.ExamID] = await VisibleStudents(x);
+            attempts = attempts.Where(a => limits.GetValueOrDefault(a.ExamID) is not { } lim || lim.Contains(a.StudentID)).ToList();
             ViewBag.WaitingCount = all.Count(a => states.GetValueOrDefault(a.AttemptID) == "waiting");
 
             ViewBag.CurrentUser = Auth.GetUser();
@@ -118,6 +124,33 @@ namespace Web_Backend.Classes
             return batch == null ? (null, null) : (exam, batch);
         }
 
+        // 0131: the assignment in one of this user's batches -- its home
+        // classroom or any batch it is set for. Home managers (and admins)
+        // edit it; managers of another linked batch see and mark it.
+        private async Task<(Exam? Exam, CourseSchedule? Batch)> FindLinkedAssignment(string? examId)
+        {
+            var (exam, batch) = await FindAssignment(examId);
+            if (exam != null) return (exam, batch);
+            if (string.IsNullOrWhiteSpace(examId)) return (null, null);
+            var e = await examRep.Get(examId);
+            if (e == null || !e.IsAssignment) return (null, null);
+            var mine = (await GetBatches()).ToDictionary(b => b.ScheduleID);
+            var link = (await examRep.ListAssignmentLinks(e.ExamID)).FirstOrDefault(l => mine.ContainsKey(l.CourseScheduleID));
+            return link == null ? (null, null) : (e, mine[link.CourseScheduleID]);
+        }
+
+        // Student IDs in this user's batches that the assignment is set for
+        // (null = no limit: admin, home-classroom lecturer or chosen marker).
+        private async Task<HashSet<string>?> VisibleStudents(Exam exam)
+        {
+            if (IsAdmin || (await FindAssignment(exam.ExamID)).Exam != null) return null;
+            if ((await examRep.ListAssignmentMarkers(exam.ExamID)).Any(m => m.UserID == Auth.GetUserId())) return null;
+            var mine = (await GetBatches()).Select(b => b.ScheduleID).ToHashSet();
+            var linked = (await examRep.ListAssignmentLinks(exam.ExamID)).Select(l => l.CourseScheduleID).Where(mine.Contains).ToHashSet();
+            var rows = await HttpContext.RequestServices.GetRequiredService<IAudienceData>().Students();
+            return rows.Where(r => r.BatchID != null && linked.Contains(r.BatchID)).Select(r => r.StudentID).ToHashSet();
+        }
+
         private IActionResult NotFoundBack(string? scheduleId = null)
         {
             TempData["ErrorMessage"] = "Assignment not found, or you don't have access to it.";
@@ -133,8 +166,10 @@ namespace Web_Backend.Classes
             var batch = await FindBatch(scheduleId);
             if (batch == null) return NotFoundBack();
 
+            var allLinks = (await examRep.ListAssignmentLinks()).GroupBy(l => l.OwnerID).ToDictionary(g => g.Key, g => g.ToList());
             var exams = (await examRep.GetList(new ExamSearchView { IsActive = "A" }))
-                .Where(x => x.IsAssignment && x.AssignmentScheduleID == scheduleId)
+                .Where(x => x.IsAssignment && (x.AssignmentScheduleID == scheduleId
+                    || (allLinks.TryGetValue(x.ExamID, out var ls) && ls.Any(l => l.CourseScheduleID == scheduleId))))
                 .OrderByDescending(x => x.DueDate).ToList();
             var ids = exams.Select(x => x.ExamID).ToHashSet();
             var attempts = ids.Count == 0
@@ -162,7 +197,8 @@ namespace Web_Backend.Classes
                         Submitted = mine.Count(a => !a.IsInProgress),
                         AwaitingMarks = mine.Count(a => states.GetValueOrDefault(a.AttemptID) == "final" && !a.ResultReleasedDate.HasValue),
                         Released = mine.Count(a => a.ResultReleasedDate.HasValue),
-                        SelectedStudents = selected[x.ExamID]
+                        SelectedStudents = selected[x.ExamID],
+                        Links = allLinks.GetValueOrDefault(x.ExamID) ?? new()
                     };
                 }).ToList()
             });
@@ -194,16 +230,13 @@ namespace Web_Backend.Classes
         public async Task<IActionResult> Edit(string id, string tab = "details")
         {
             CheckView();
-            var (exam, batch) = await FindAssignment(id);
+            var (exam, batch) = await FindLinkedAssignment(id);
             if (exam == null) return NotFoundBack();
             var form = ToForm(exam);
             form.MarkerUserIDs = (await examRep.ListAssignmentMarkers(exam.ExamID)).Select(m => m.UserID).ToList();
             var chosen = await examRep.ListAssignmentStudents(exam.ExamID);
-            if (chosen.Count > 0)
-            {
-                form.Audience = "selected";
-                form.StudentIDs = chosen.Select(c => c.StudentID).ToList();
-            }
+            form.StudentIDs = chosen.Select(c => c.StudentID).ToList();
+            form.AudienceJSON = AudienceRules.FromSaved(await examRep.ListAssignmentLinks(exam.ExamID), form.StudentIDs).ToJson();
             return await EditView(batch!, form, exam, tab == "questions" ? "questions" : "details");
         }
 
@@ -235,6 +268,7 @@ namespace Web_Backend.Classes
             }
 
             ViewBag.CurrentUser = Auth.GetUser();
+            var canEdit = CanEdit() && (exam == null || IsAdmin || (await FindAssignment(exam.ExamID)).Exam != null);
             return View("Edit", new OnlineAssignmentEditViewModel
             {
                 Batch = batch,
@@ -242,11 +276,54 @@ namespace Web_Backend.Classes
                 Detail = detail,
                 Tab = exam == null ? "details" : tab,
                 AttemptCount = attemptCount,
-                CanEdit = CanEdit(),
-                Roster = await examScheduleRep.BatchStudents(batch.ScheduleID),
+                CanEdit = canEdit,
                 Modules = await moduleRep.List(batch.ScheduleID),
-                Lecturers = await Instructors()
+                Lecturers = await Instructors(),
+                Audience = await PickerFor(form, canEdit)
             });
+        }
+
+        // 0131: batches this user may set it for (+ any it is already set for),
+        // and the students to pick from.
+        private async Task<(List<CourseSchedule> Batches, List<AudienceStudentRow> Students)> AudienceOptions(string? examId)
+        {
+            var batches = await GetBatches();
+            if (!string.IsNullOrEmpty(examId))
+            {
+                var have = batches.Select(b => b.ScheduleID).ToHashSet();
+                var extra = (await examRep.ListAssignmentLinks(examId)).Select(l => l.CourseScheduleID).Where(id => !have.Contains(id)).ToHashSet();
+                if (extra.Count > 0)
+                    batches = batches.Concat((await scheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" })).Where(b => extra.Contains(b.ScheduleID))).ToList();
+            }
+            var students = await HttpContext.RequestServices.GetRequiredService<IAudienceData>().Students();
+            if (!IsAdmin)
+            {
+                // a lecturer picks from the students of their own batches
+                var ids = batches.Select(b => b.ScheduleID).ToHashSet();
+                var keep = students.Where(r => r.BatchID != null && ids.Contains(r.BatchID)).Select(r => r.StudentID).ToHashSet();
+                students = students.Where(r => keep.Contains(r.StudentID) && r.BatchID != null && ids.Contains(r.BatchID)).ToList();
+            }
+            return (batches.OrderBy(b => b.CourseTitle).ThenBy(b => b.ScheduleName).ToList(), students);
+        }
+
+        private async Task<AudiencePickerModel> PickerFor(OnlineAssignmentForm form, bool canEdit)
+        {
+            var (batches, students) = await AudienceOptions(form.IsNew ? null : form.ExamID);
+            var ids = batches.Select(b => b.ScheduleID).ToHashSet();
+            return new AudiencePickerModel
+            {
+                FieldName = "Form.AudienceJSON",
+                Noun = "assignment",
+                ShowModules = true,
+                HomeBatchID = form.ScheduleID,
+                ReadOnly = !canEdit,
+                Batches = batches,
+                Modules = (await HttpContext.RequestServices.GetRequiredService<IAudienceData>().AllModules()).Where(m => ids.Contains(m.ScheduleID)).ToList(),
+                Students = students,
+                Selection = string.IsNullOrWhiteSpace(form.AudienceJSON)
+                    ? new AudienceSelection { Batches = new() { new AudienceBatchPick { Id = form.ScheduleID, ModuleId = form.ModuleID } } }
+                    : AudienceSelection.Parse(form.AudienceJSON)
+            };
         }
 
         private async Task<int> CountAttempts(string examId) =>
@@ -276,13 +353,11 @@ namespace Web_Backend.Classes
                 ModelState.AddModelError("Form.DueDate", "The due date must be in the future.");
             var instructorIds = (await Instructors()).Select(i => i.UserID).ToHashSet();
             form.MarkerUserIDs = form.MarkerUserIDs.Where(instructorIds.Contains).Distinct().ToList();
-            if (form.Audience == "selected")
-            {
-                var roster = (await examScheduleRep.BatchStudents(batch.ScheduleID)).Select(r => r.StudentID).ToHashSet();
-                form.StudentIDs = form.StudentIDs.Where(roster.Contains).Distinct().ToList();
-                if (form.StudentIDs.Count == 0)
-                    ModelState.AddModelError("Form.StudentIDs", "Pick at least one student, or choose Whole batch.");
-            }
+            // 0131: who takes it -- batches (+ module each), or picked students.
+            var (optBatches, optStudents) = await AudienceOptions(form.IsNew ? null : form.ExamID);
+            var (picks, picked, audienceError) = AudienceRules.Clean(AudienceSelection.Parse(form.AudienceJSON), optBatches, optStudents,
+                await HttpContext.RequestServices.GetRequiredService<IAudienceData>().AllModules(), restrictStandaloneToAllowed: !IsAdmin);
+            if (audienceError != null) ModelState.AddModelError("Form.AudienceJSON", audienceError);
             if (!ModelState.IsValid)
             {
                 TempData["ErrorMessage"] = string.Join(" ", ModelState.Values.SelectMany(v => v.Errors).Select(e => e.ErrorMessage).Distinct());
@@ -302,8 +377,11 @@ namespace Web_Backend.Classes
                 exam.MaxAttempts = Math.Clamp(form.MaxAttempts, 1, 5);
 
                 var id = await examRep.AddEdit(exam);
-                await examRep.SetAssignment(id, batch.ScheduleID, form.OpenDate!.Value, form.DueDate!.Value, Auth.GetUserId(), form.ModuleID);
-                await examRep.SetAssignmentStudents(id, form.Audience == "selected" ? form.StudentIDs : new List<string>());
+                // Home classroom stays the batch it was made in; its module = the one picked for it.
+                var homeModule = picks.FirstOrDefault(p => p.Id == batch.ScheduleID)?.ModuleId ?? "";
+                await examRep.SetAssignment(id, batch.ScheduleID, form.OpenDate!.Value, form.DueDate!.Value, Auth.GetUserId(), homeModule);
+                await examRep.SetAssignmentStudents(id, picked);
+                await HttpContext.RequestServices.GetRequiredService<IAudienceData>().SetAssignmentBatches(id, picks);
                 await examRep.SetAssignmentExtra(id, null, form.TimeZone);
                 await examRep.SetAssignmentMarkers(id, form.MarkerUserIDs);
 
@@ -339,11 +417,12 @@ namespace Web_Backend.Classes
         public async Task<IActionResult> Results(string id)
         {
             CheckView();
-            var (exam, batch) = await FindAssignment(id);
+            var (exam, batch) = await FindLinkedAssignment(id);
             if (exam == null) return NotFoundBack();
+            var limit = await VisibleStudents(exam); // 0131: own batches' students only
 
             var resultAttempts = (await attemptRep.ListAllForAdmin())
-                .Where(a => a.ExamID == id && a.Status != "Voided")
+                .Where(a => a.ExamID == id && a.Status != "Voided" && (limit == null || limit.Contains(a.StudentID)))
                 .OrderBy(a => a.StudentName).ThenByDescending(a => a.AttemptNumber).ToList();
             ViewBag.States = await OnlineAssignmentRules.Classify(new[] { exam }, resultAttempts, examRep); // 0127
             ViewBag.CurrentUser = Auth.GetUser();
@@ -376,7 +455,9 @@ namespace Web_Backend.Classes
                     attempt.StudentEmail = s.Email;
                 }
             }
-            var (exam, batch) = await FindAssignment(attempt.ExamID);
+            var (exam, batch) = await FindLinkedAssignment(attempt.ExamID);
+            if (exam != null && await VisibleStudents(exam) is { } lim && !lim.Contains(attempt.StudentID))
+                (exam, batch) = (null, null);
             if (exam == null)
             {
                 // A chosen marker from outside the batch may review/mark it
@@ -415,7 +496,7 @@ namespace Web_Backend.Classes
             var canMark = await CanMark(exam!);
             ViewBag.CanEdit = canMark;
             // Outside markers can't open the batch's Submissions page -- back goes to Assignment review.
-            ViewBag.InBatch = (await FindAssignment(exam!.ExamID)).Exam != null;
+            ViewBag.InBatch = (await FindLinkedAssignment(exam!.ExamID)).Exam != null;
             var state = await AttemptState(attempt, exam!);
             ViewBag.AttemptState = state;
             // Every submitted attempt by this student on this assignment, for
@@ -474,7 +555,7 @@ namespace Web_Backend.Classes
                 if (released != null)
                     await ResultReleaseNotifier.NotifyAsync(released, attempt.StudentID, HttpContext.RequestServices);
                 TempData["SuccessMessage"] = $"Marks released to {attempt.StudentName}. They've been notified.";
-                return from != "review" && (await FindAssignment(exam!.ExamID)).Exam != null
+                return from != "review" && (await FindLinkedAssignment(exam!.ExamID)).Exam != null
                     ? RedirectToAction("Results", new { id = exam.ExamID })
                     : RedirectToAction("Review");
             }
@@ -520,7 +601,7 @@ namespace Web_Backend.Classes
                     await HttpContext.RequestServices.GetRequiredService<NotificationService>().NotifyUser(student?.UserID, "AssignmentRedo",
                         "Please redo your assignment",
                         $"\"{exam.ExamTitle}\": {remark.Trim()} — redo by {ScheduleTime.DualDateTime(due, zone)}.",
-                        $"/Student/Classroom/Batch/{Uri.EscapeDataString(exam.AssignmentScheduleID)}?module={Uri.EscapeDataString(string.IsNullOrEmpty(exam.AssignmentModuleID) ? "general" : exam.AssignmentModuleID)}",
+                        "/Student/OnlineAssignment",
                         attemptId);
                     TempData["SuccessMessage"] = $"{attempt.StudentName} was asked to redo it and has been notified.";
                 }
@@ -536,7 +617,7 @@ namespace Web_Backend.Classes
                 TempData["ErrorMessage"] = "Could not reject: " + System.Text.RegularExpressions.Regex.Replace(ex.Message, @"\. Script: .*$", "");
                 return RedirectToAction("Grade", new { attemptId, from });
             }
-            return from != "review" && (await FindAssignment(exam!.ExamID)).Exam != null
+            return from != "review" && (await FindLinkedAssignment(exam!.ExamID)).Exam != null
                 ? RedirectToAction("Results", new { id = exam.ExamID })
                 : RedirectToAction("Review");
         }
@@ -564,7 +645,7 @@ namespace Web_Backend.Classes
         {
             CheckView();
             var q = await examRep.GetQuestion(id);
-            if (q == null || (await FindAssignment(q.ExamID)).Exam == null) return NotFound();
+            if (q == null || (await FindLinkedAssignment(q.ExamID)).Exam == null) return NotFound();
             if (q.IsMCQ) q.Options = await examRep.GetOptions(q.QuestionID);
             return Json(q);
         }

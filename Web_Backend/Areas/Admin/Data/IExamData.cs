@@ -20,6 +20,8 @@ namespace Web_Backend.Areas.Admin.Data
         Task SetAssignmentDone(string attemptId);
         Task<List<AssignmentDone>> ListAssignmentDone(string? examId = null, string? studentId = null);
         Task<List<ExamScheduleStudentRow>> ListAssignmentStudents(string examId);
+        // 0131: batches an assignment is for (examId null = every assignment).
+        Task<List<Web_Backend.Classes.AudienceLink>> ListAssignmentLinks(string? examId = null);
 
         Task<List<ExamQuestion>> GetQuestions(string examId);
         Task<ExamQuestion?> GetQuestion(string id);

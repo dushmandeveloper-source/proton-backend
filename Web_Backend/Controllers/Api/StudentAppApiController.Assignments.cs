@@ -92,8 +92,8 @@ namespace Web_Backend.Controllers.Api
         // student (website Classroom shows the same), for ClassroomBatch.
         private async Task<List<object>> ModuleAssignments(Areas.Admin.Models.Student student, string scheduleId, string? moduleId, string batchName, string courseTitle)
         {
-            var list = await OnlineAssignmentRules.OnlyAssigned((await examRep.GetList(new Areas.Admin.Models.ExamSearchView { IsActive = "A" }))
-                .Where(x => x.IsAssignment && x.AssignmentScheduleID == scheduleId && (x.AssignmentModuleID ?? "") == (moduleId ?? ""))
+            var list = await OnlineAssignmentRules.OnlyAssigned(
+                (await OnlineAssignmentRules.InModule(await examRep.GetList(new Areas.Admin.Models.ExamSearchView { IsActive = "A" }), scheduleId, moduleId, examRep))
                 .OrderBy(x => x.DueDate), student.StudentID, examRep);
             if (list.Count == 0) return new();
             var attempts = (await attemptRep.ListForStudent(student.StudentID))

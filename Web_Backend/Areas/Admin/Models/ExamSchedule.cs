@@ -39,6 +39,8 @@ namespace Web_Backend.Areas.Admin.Models
 
         // 0115: chosen students (empty = whole batch). Filled by the controllers.
         public List<ExamScheduleStudentRow> SelectedStudents { get; set; } = new();
+        // 0131: every batch this sitting is for (none + SelectedStudents = standalone).
+        public List<Web_Backend.Classes.AudienceLink> Links { get; set; } = new();
 
         public string StatusLabel => IsActive == "A" ? "Active" : "Inactive";
 
