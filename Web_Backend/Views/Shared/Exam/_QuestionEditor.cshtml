@@ -277,6 +277,24 @@ MY QUESTIONS:
                     <math-field id="eq-field" virtual-keyboard-mode="onfocus" oninput="renderEquationPreview()"
                                 onkeydown="if (event.key === 'Enter') { event.preventDefault(); insertEquation(); }"
                                 class="block w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-lg"></math-field>
+                    <!-- Vectors: one click inserts the template, then type the letter(s) into the box -->
+                    <div class="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mr-1">Vectors</span>
+                        @foreach (var (latex, label, hint) in new[] {
+                            (@"\vec{#?}", @"\vec{a}", "Vector (a with an arrow)"),
+                            (@"\overrightarrow{#?}", @"\overrightarrow{AB}", "Vector between two points (AB)"),
+                            (@"\left|\vec{#?}\right|", @"|\vec{a}|", "Length of a vector"),
+                            (@"\vec{#?}\cdot\vec{#?}", @"\vec{a}\cdot\vec{b}", "Dot product"),
+                            (@"\vec{#?}\times\vec{#?}", @"\vec{a}\times\vec{b}", "Cross product"),
+                            (@"\parallel", @"\parallel", "Parallel"),
+                            (@"\perp", @"\perp", "Perpendicular"),
+                            (@"\vec{0}", @"\vec{0}", "Zero vector"),
+                            (@"\hat{#?}", @"\hat{i}", "Unit vector") })
+                        {
+                            <button type="button" title="@hint" aria-label="@hint" data-latex="@latex" onclick="insertMathSnippet(this.dataset.latex)"
+                                    class="eq-snip min-w-[44px] h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#7c3aed] hover:bg-[#f5f1fe] dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7c3aed] transition" data-tex="@label"></button>
+                        }
+                    </div>
                 </div>
                 <div id="eq-pane-chem" class="hidden space-y-2">
                     <p class="text-xs text-slate-500 dark:text-slate-400">
@@ -443,6 +461,24 @@ MY QUESTIONS:
             document.getElementById('eq-chem').value = '';
             document.getElementById('eq-modal').classList.remove('hidden');
             setEquationTab(eqTab);
+            drawMathSnippets();
+        }
+        // Vector quick-insert buttons: draw their labels once, insert the template
+        // into the maths box with the cursor on the first blank.
+        let eqSnipsDrawn = false;
+        function drawMathSnippets() {
+            if (eqSnipsDrawn || typeof katex === 'undefined') return;
+            document.querySelectorAll('.eq-snip').forEach(b => {
+                try { katex.render(b.dataset.tex, b, { throwOnError: false }); } catch { b.textContent = b.dataset.tex; }
+            });
+            eqSnipsDrawn = true;
+        }
+        function insertMathSnippet(latex) {
+            const mf = document.getElementById('eq-field');
+            mf.focus();
+            if (typeof mf.executeCommand === 'function') mf.executeCommand(['insert', latex, { selectionMode: 'placeholder', focus: true }]);
+            else mf.value = (mf.value || '') + latex.replace(/#\?/g, '');
+            renderEquationPreview();
         }
         function closeEquation() {
             document.getElementById('eq-modal').classList.add('hidden');
