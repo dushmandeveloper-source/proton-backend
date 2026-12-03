@@ -97,7 +97,7 @@ namespace Web_Backend.Classes
 
         public Task DocumentRequested(IEnumerable<string> studentIds, string title, string requestId) => Safe(async () =>
             await NotifyStudents(studentIds, "DocumentRequested", "Document requested",
-                $"Proton has asked you for a document: {title}. Upload it from Document requests.",
+                $"{Brand.Name} has asked you for a document: {title}. Upload it from Document requests.",
                 "/Student/DocumentRequest/Index", requestId));
 
         public Task DocumentResubmit(string studentId, string what, string remark, string itemId) => Safe(async () =>

@@ -77,7 +77,7 @@ namespace Web_Backend.Controllers
             {
                 c.ConversationID,
                 title = me.IsStudent ? c.CounterpartName : c.StudentName,
-                subtitle = me.IsStudent ? (c.IsSupport ? "Our team usually replies within a few hours" : "") : (c.IsSupport ? "Proton Support inbox" : ""),
+                subtitle = me.IsStudent ? (c.IsSupport ? "Our team usually replies within a few hours" : "") : (c.IsSupport ? Web_Backend.Classes.Brand.Support + " inbox" : ""),
                 messages = messages.Select(m => new
                 {
                     m.MessageID,

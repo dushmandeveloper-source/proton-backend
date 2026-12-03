@@ -23,7 +23,7 @@
                 <h1>Messages</h1>
                 @if (isMaster && area == "Admin")
                 {
-                    <a href="/Admin/Messages/Handlers" class="ch-link" title="Choose which staff answer students' messages to Proton Support">
+                    <a href="/Admin/Messages/Handlers" class="ch-link" title="Choose which staff answer students' messages to @Web_Backend.Classes.Brand.Support">
                         <i data-lucide="users-round"></i> Support Team
                     </a>
                 }
@@ -48,7 +48,7 @@
             <p>
                 @if (me.IsStudent)
                 {
-                    <text>Chat with Proton Support, your lecturers or your agent.</text>
+                    <text>Chat with @Web_Backend.Classes.Brand.Support, your lecturers or your agent.</text>
                 }
                 else
                 {
