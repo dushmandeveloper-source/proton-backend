@@ -281,17 +281,17 @@ MY QUESTIONS:
                     <div class="flex flex-wrap items-center gap-1.5 pt-1">
                         <span class="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mr-1">Vectors</span>
                         @foreach (var (latex, label, hint) in new[] {
-                            (@"\vec{#?}", @"\vec{a}", "Vector (a with an arrow)"),
-                            (@"\overrightarrow{#?}", @"\overrightarrow{AB}", "Vector between two points (AB)"),
-                            (@"\left|\vec{#?}\right|", @"|\vec{a}|", "Length of a vector"),
-                            (@"\vec{#?}\cdot\vec{#?}", @"\vec{a}\cdot\vec{b}", "Dot product"),
-                            (@"\vec{#?}\times\vec{#?}", @"\vec{a}\times\vec{b}", "Cross product"),
+                            (@"\vec{\placeholder{}}", @"\vec{a}", "Vector (a with an arrow)"),
+                            (@"\overrightarrow{\placeholder{}}", @"\overrightarrow{AB}", "Vector between two points (AB)"),
+                            (@"\left|\vec{\placeholder{}}\right|", @"|\vec{a}|", "Length of a vector"),
+                            (@"\vec{\placeholder{}}\cdot\vec{\placeholder{}}", @"\vec{a}\cdot\vec{b}", "Dot product"),
+                            (@"\vec{\placeholder{}}\times\vec{\placeholder{}}", @"\vec{a}\times\vec{b}", "Cross product"),
                             (@"\parallel", @"\parallel", "Parallel"),
                             (@"\perp", @"\perp", "Perpendicular"),
                             (@"\vec{0}", @"\vec{0}", "Zero vector"),
-                            (@"\hat{#?}", @"\hat{i}", "Unit vector") })
+                            (@"\hat{\placeholder{}}", @"\hat{i}", "Unit vector") })
                         {
-                            <button type="button" title="@hint" aria-label="@hint" data-latex="@latex" onclick="insertMathSnippet(this.dataset.latex)"
+                            <button type="button" title="@hint" aria-label="@hint" data-latex="@latex" onmousedown="event.preventDefault()" onclick="insertMathSnippet(this.dataset.latex)"
                                     class="eq-snip min-w-[44px] h-9 px-2.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:border-[#7c3aed] hover:bg-[#f5f1fe] dark:hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7c3aed] transition" data-tex="@label"></button>
                         }
                     </div>
@@ -451,7 +451,7 @@ MY QUESTIONS:
                 const ce = (document.getElementById('eq-chem').value || '').trim();
                 return ce ? '\\ce{' + ce + '}' : '';
             }
-            return (document.getElementById('eq-field').value || '').trim();
+            return (document.getElementById('eq-field').value || '').replace(/\\placeholder\{\}/g, '').trim();
         }
         function openEquation(target) {
             eqTarget = target;
@@ -476,8 +476,8 @@ MY QUESTIONS:
         function insertMathSnippet(latex) {
             const mf = document.getElementById('eq-field');
             mf.focus();
-            if (typeof mf.executeCommand === 'function') mf.executeCommand(['insert', latex, { selectionMode: 'placeholder', focus: true }]);
-            else mf.value = (mf.value || '') + latex.replace(/#\?/g, '');
+            if (typeof mf.insert === 'function') mf.insert(latex, { selectionMode: 'placeholder', focus: true });
+            else mf.value = (mf.value || '') + latex.replace(/\\placeholder\{\}/g, '');
             renderEquationPreview();
         }
         function closeEquation() {
