@@ -21,8 +21,15 @@ namespace Web_Backend.Areas.Admin.Models
         public DateTime UpdatedDate { get; set; }
 
         // Shown in admin lists: active but outside its schedule window.
-        public bool IsScheduledOut =>
-            (StartsAt.HasValue && StartsAt > DateTime.Now) || (EndsAt.HasValue && EndsAt <= DateTime.Now);
+        // Schedules are typed in Sri Lanka time; the server clock is not (0132).
+        public bool IsScheduledOut
+        {
+            get
+            {
+                var now = Web_Backend.Classes.ScheduleTime.Now(Web_Backend.Classes.ScheduleTime.SriLanka);
+                return (StartsAt.HasValue && StartsAt > now) || (EndsAt.HasValue && EndsAt <= now);
+            }
+        }
     }
 
     public class SiteSettingRow
