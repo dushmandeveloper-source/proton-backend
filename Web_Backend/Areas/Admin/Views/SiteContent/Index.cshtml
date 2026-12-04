@@ -287,8 +287,9 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 content-start">
                     @foreach (var o in SiteContentCatalog.FestivalThemes)
                     {
-                        <button type="button" onclick="previewFestival('@o.Value', this)" data-theme="@o.Value"
-                                class="fest-pick text-left p-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#7c3aed]">
+                        <button type="button" onclick="previewFestival('@o.Value', this)" data-theme="@o.Value" aria-pressed="false"
+                                class="fest-pick relative text-left p-3 pr-9 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#7c3aed] transition-colors">
+                            <span class="fest-check hidden absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-[#7c3aed] text-white items-center justify-center"><i data-lucide="check" class="w-3.5 h-3.5"></i></span>
                             <span class="block text-sm font-medium text-slate-800 dark:text-slate-100">@o.Label</span>
                             <span class="block text-xs text-slate-500 dark:text-slate-400">@o.Hint</span>
                         </button>
@@ -796,12 +797,17 @@
             const density = parseFloat(document.getElementById('festival-density')?.value || '1');
             const speed = parseFloat(document.getElementById('festival-speed')?.value || '1');
             festivalStop = window.startFestivalFx(canvas, festivalTheme, { density, speed });
+            // Selected card: violet border + ring + check badge (light and dark mode).
+            const onClasses = ['border-[#7c3aed]', 'ring-2', 'ring-[#7c3aed]/30', 'bg-violet-50', 'dark:bg-violet-500/15'];
             document.querySelectorAll('.fest-pick').forEach(b => {
                 const on = b.dataset.theme === festivalTheme;
-                b.classList.toggle('border-[#7c3aed]', on);
-                b.classList.toggle('bg-violet-50', on);
+                onClasses.forEach(c => b.classList.toggle(c, on));
+                b.setAttribute('aria-pressed', on);
+                const chk = b.querySelector('.fest-check');
+                chk.classList.toggle('hidden', !on);
+                chk.classList.toggle('flex', on);
             });
-            const label = document.querySelector('.fest-pick[data-theme="' + festivalTheme + '"] span');
+            const label = document.querySelector('.fest-pick[data-theme="' + festivalTheme + '"] span:not(.fest-check)');
             document.getElementById('festival-preview-label').textContent = label ? label.textContent : festivalTheme;
             const sel = document.querySelector('#festival-form [name=Title]');
             if (sel && btn) sel.value = festivalTheme;

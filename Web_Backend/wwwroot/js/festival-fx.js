@@ -107,20 +107,6 @@ const ART = {
      <rect x="5" y="16" width="54" height="12" rx="3" fill="${box}"/>
      <rect x="28" y="16" width="8" height="42" fill="${ribbon}"/>
      <path d="M32 16c-8-12-20-8-14 0zM32 16c8-12 20-8 14 0z" fill="${ribbon}"/>`),
-  sleigh: svg(
-    `<g fill="#f6dca0" fill-opacity=".85">
-      ${[0, 1, 2].map((i) => `<g transform="translate(${8 + i * 44} 18)">
-        <path d="M6 18c6-6 20-6 26 0l2 10h-3l-2-6-6 3-1 9h-3l1-10-8 0-2 10H7l1-11c-3-1-4-3-2-5z"/>
-        <path d="M30 8l4-8M30 8l6-4M34 9l5-6M34 9l7-1" stroke="#f6dca0" stroke-width="1.6"/>
-        <circle cx="34" cy="13" r="3"/></g>`).join('')}
-      <path d="M140 22c4 0 6 4 8 10h34c4 0 6-6 10-6v10c-2 6-6 8-12 8h-34l-6-4z"/>
-      <path d="M138 50h50c4 0 6-3 8-6" stroke="#f6dca0" stroke-width="3" fill="none" stroke-linecap="round"/>
-      <circle cx="166" cy="18" r="7"/><path d="M158 28h16l2 8h-20z"/>
-     </g>
-     <circle cx="36" cy="30" r="2.4" fill="#ff3b3b"/>
-     <path d="M44 30C70 26 100 26 140 32" stroke="#f6dca0" stroke-opacity=".5" stroke-width="1" fill="none"/>`,
-    200, 60,
-  ),
 }
 
 const img = (src, w = 64, h = 64) => ({ src, width: w, height: h })
@@ -384,6 +370,10 @@ function startFireworks(container, colors, { density = 1, speed = 1 } = {}) {
 }
 
 // ---------- Christmas extras (plain DOM + CSS animations, no library) ----------
+// Santa's sleigh: a still taken from the client's "Christmas Sleigh" Lottie
+// (WebP, 28 KB). Served from public/ on the site and wwwroot/ on the admin.
+const SLEIGH_IMG = '/effects/christmas-sleigh.webp'
+
 // Returns stop(). Never blocks clicks (the container is pointer-events:none).
 function startFestivalExtras(container, extras, { speed = 1 } = {}) {
   if (!extras || !extras.length || !container) return () => {}
@@ -391,21 +381,29 @@ function startFestivalExtras(container, extras, { speed = 1 } = {}) {
   const timers = []
   const style = document.createElement('style')
   style.textContent =
-    '@keyframes pfx-sleigh { from { transform: translateX(-260px) translateY(0) } 50% { transform: translateX(calc(50vw - 100px)) translateY(-18px) } to { transform: translateX(calc(100vw + 60px)) translateY(6px) } }' +
+    // The sleigh art faces left (reindeer in front), so it flies right → left,
+    // with the gentle sway/bob from the original Lottie animation.
+    '@keyframes pfx-sleigh { from { transform: translateX(calc(100vw + 20px)) } to { transform: translateX(-120%) } }' +
+    '@keyframes pfx-sway { 0%,100% { transform: rotate(0deg) translateY(0) } 20% { transform: rotate(-6deg) translateY(-10px) } 40% { transform: rotate(7deg) translateY(4px) } 60% { transform: rotate(-5deg) translateY(-8px) } 80% { transform: rotate(5deg) translateY(3px) } }' +
     '@keyframes pfx-twinkle { 0%,100% { opacity: .35; filter: none } 50% { opacity: 1; filter: drop-shadow(0 0 6px currentColor) } }'
   container.appendChild(style)
   nodes.push(style)
 
   if (extras.includes('sleigh')) {
     const fly = () => {
-      const el = document.createElement('img')
-      el.src = ART.sleigh
-      el.alt = ''
-      el.className = 'pfx-sleigh'
       const wide = container.clientWidth >= 640
-      el.style.cssText = 'position:absolute;left:0;top:' + (8 + Math.random() * (wide ? 22 : 14)) + '%;width:' + (wide ? 200 : 130) + 'px;height:auto;opacity:.9;' +
-        'filter:drop-shadow(0 1px 2px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(255,214,140,.55));animation:pfx-sleigh ' + (14 / speed).toFixed(1) + 's linear forwards;will-change:transform'
-      el.addEventListener('animationend', () => el.remove())
+      const el = document.createElement('div')
+      el.className = 'pfx-sleigh'
+      el.style.cssText = 'position:absolute;left:0;top:' + (6 + Math.random() * (wide ? 20 : 12)) + '%;width:' + (wide ? 280 : 170) + 'px;' +
+        'animation:pfx-sleigh ' + (16 / speed).toFixed(1) + 's linear forwards;will-change:transform'
+      const pic = document.createElement('img')
+      pic.src = SLEIGH_IMG
+      pic.alt = ''
+      pic.decoding = 'async'
+      pic.style.cssText = 'display:block;width:100%;height:auto;transform-origin:70% 60%;filter:drop-shadow(0 2px 4px rgba(0,0,0,.35));' +
+        'animation:pfx-sway ' + (5.5 / speed).toFixed(1) + 's ease-in-out infinite'
+      el.appendChild(pic)
+      el.addEventListener('animationend', (e) => { if (e.target === el) el.remove() })
       container.appendChild(el)
     }
     const first = setTimeout(fly, 2500 / speed)
