@@ -24,6 +24,11 @@
                 </span>
             </label>
         </div>
+        @* 12-hour / 24-hour time for every time picker in this form (wwwroot/js/time-picker.js). *@
+        <label class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-600 dark:text-slate-300 cursor-pointer select-none hover:border-purple-300 dark:hover:border-purple-700 has-[:checked]:border-[#7c3aed] has-[:checked]:text-[#7c3aed] dark:has-[:checked]:text-purple-300 transition-colors" title="Show and pick times in 24-hour format (e.g. 21:00) instead of 12-hour (9:00 PM)">
+            <input type="checkbox" class="tp-24-toggle w-4 h-4 accent-[#7c3aed]" />
+            <span class="font-medium">24-hour time</span>
+        </label>
         <p class="tz-preview text-xs text-slate-500 dark:text-slate-400"></p>
     </div>
     <p class="text-[11px] text-slate-400 dark:text-slate-500 mt-1">Everyone joins at the same moment — students see both China and Sri Lanka times.</p>
@@ -38,6 +43,8 @@
         const day = mins < 0 ? ' (prev day)' : mins >= 1440 ? ' (next day)' : '';
         mins = ((mins % 1440) + 1440) % 1440;
         const h = Math.floor(mins / 60), m = mins % 60;
+        if (window.ScheduleTimePicker && window.ScheduleTimePicker.use24)
+            return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + day;
         return ((h % 12) || 12) + ':' + String(m).padStart(2, '0') + ' ' + (h < 12 ? 'AM' : 'PM') + day;
     }
     function zone() { return (root.querySelector('input[name="TimeZone"]:checked') || {}).value || root.dataset.defaultZone; }
@@ -49,8 +56,8 @@
         const flag = zz => zz === CN ? '🇨🇳 China' : '🇱🇰 Sri Lanka';
         if (!v) {
             root.querySelector('.tz-preview').textContent = z === CN
-                ? 'e.g. 9:00 PM China = 6:30 PM Sri Lanka'
-                : 'e.g. 6:30 PM Sri Lanka = 9:00 PM China';
+                ? 'e.g. ' + fmt(21 * 60) + ' China = ' + fmt(18 * 60 + 30) + ' Sri Lanka'
+                : 'e.g. ' + fmt(18 * 60 + 30) + ' Sri Lanka = ' + fmt(21 * 60) + ' China';
             return;
         }
         const [h, m] = v.split(':').map(Number);
@@ -118,6 +125,9 @@
         r.querySelectorAll('input[name="TimeZone"]').forEach(i => i.checked = i.value === want);
         r.dispatchEvent(new Event('change', { bubbles: true }));
     };
+    // 12h <-> 24h switched: redraw the previews and labels in the new format.
+    document.addEventListener('timeformatchange', () => { update(); relabel(); });
     update();
 })();
 </script>
+<script src="~/js/time-picker.js" asp-append-version="true"></script>
