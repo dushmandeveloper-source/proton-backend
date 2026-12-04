@@ -125,7 +125,7 @@
                 .replace(/{Description}/g, 'This is a sample description, showing how your message will read once real data is filled in.')
                 .replace(/{URL}/g, '#')
                 .replace(/{ActionName}/g, 'View Details')
-                .replace(/{WebURL}/g, 'https://proton.lk')
+                .replace(/{WebURL}/g, '@(Web_Backend.Classes.Brand.Name == "Proton" ? "https://proton.lk" : "https://example.com")')
                 .replace(/{WebName}/g, '@(Web_Backend.Classes.Brand.Name) Admin');
         }
 
