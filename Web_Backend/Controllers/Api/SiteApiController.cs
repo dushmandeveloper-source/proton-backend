@@ -70,7 +70,12 @@ namespace Web_Backend.Controllers.Api
                 festival = banners
                     .Where(b => b.Placement == SiteContentCatalog.Festival && !string.IsNullOrEmpty(b.Title))
                     .OrderByDescending(b => b.UpdatedDate)
-                    .Select(b => new { theme = b.Title, density = double.TryParse(S("FestivalDensity"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 1 })
+                    .Select(b => new
+                    {
+                        theme = b.Title,
+                        density = double.TryParse(S("FestivalDensity"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var d) ? d : 1,
+                        speed = double.TryParse(S("FestivalSpeed"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var sp) ? sp : 1
+                    })
                     .FirstOrDefault(),
                 // About page lists; empty = that section stays hidden. The numbers
                 // (years / students / clients) arrive as texts["about-*"].

@@ -90,12 +90,43 @@ const ART = {
   heart: (c) => svg(`<path d="M32 56S6 40 6 22C6 12 13 6 21 6c5 0 9 3 11 7 2-4 6-7 11-7 8 0 15 6 15 16 0 18-26 34-26 34z" fill="${c}"/><path d="M16 16c3-3 7-3 9 0" stroke="#fff" stroke-opacity=".5" stroke-width="3" fill="none" stroke-linecap="round"/>`),
   crescent: svg(`<path d="M40 6a26 26 0 1 0 18 44A22 22 0 1 1 40 6z" fill="#ffd77a"/>`),
   star: svg(`<path d="M32 4l7.6 18.2 19.7 1.6-15 12.9 4.6 19.2L32 45.6 15.1 55.9l4.6-19.2-15-12.9 19.7-1.6z" fill="#fff1b8"/>`),
+  // ---- Christmas extras ----
+  softSnow: svg(`<defs><radialGradient id="s"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs><circle cx="32" cy="32" r="30" fill="url(#s)"/>`),
+  ornament: (c, c2) => svg(
+    `<defs><radialGradient id="o" cx="35%" cy="35%" r="70%"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset=".25" stop-color="${c}"/><stop offset="1" stop-color="${c2}"/></radialGradient></defs>
+     <rect x="26" y="4" width="12" height="8" rx="2" fill="#d8b04c"/>
+     <path d="M32 2v3" stroke="#d8b04c" stroke-width="2"/>
+     <circle cx="32" cy="36" r="24" fill="url(#o)"/>
+     <path d="M12 36c8 6 32 6 40 0" stroke="#fff" stroke-opacity=".35" stroke-width="2.5" fill="none"/>`),
+  candyCane: svg(
+    `<defs><clipPath id="c"><path d="M38 60V22a10 10 0 0 0-20 0" fill="none" stroke="#000" stroke-width="10" stroke-linecap="round"/></clipPath></defs>
+     <path d="M38 60V22a10 10 0 0 0-20 0" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/>
+     <g stroke="#e3262f" stroke-width="5" opacity=".95">${[0, 1, 2, 3, 4, 5, 6].map((i) => `<path d="M10 ${14 + i * 8}l40 -14"/>`).join('')}</g>`),
+  gift: (box, ribbon) => svg(
+    `<rect x="8" y="24" width="48" height="34" rx="4" fill="${box}"/>
+     <rect x="5" y="16" width="54" height="12" rx="3" fill="${box}"/>
+     <rect x="28" y="16" width="8" height="42" fill="${ribbon}"/>
+     <path d="M32 16c-8-12-20-8-14 0zM32 16c8-12 20-8 14 0z" fill="${ribbon}"/>`),
+  sleigh: svg(
+    `<g fill="#f6dca0" fill-opacity=".85">
+      ${[0, 1, 2].map((i) => `<g transform="translate(${8 + i * 44} 18)">
+        <path d="M6 18c6-6 20-6 26 0l2 10h-3l-2-6-6 3-1 9h-3l1-10-8 0-2 10H7l1-11c-3-1-4-3-2-5z"/>
+        <path d="M30 8l4-8M30 8l6-4M34 9l5-6M34 9l7-1" stroke="#f6dca0" stroke-width="1.6"/>
+        <circle cx="34" cy="13" r="3"/></g>`).join('')}
+      <path d="M140 22c4 0 6 4 8 10h34c4 0 6-6 10-6v10c-2 6-6 8-12 8h-34l-6-4z"/>
+      <path d="M138 50h50c4 0 6-3 8-6" stroke="#f6dca0" stroke-width="3" fill="none" stroke-linecap="round"/>
+      <circle cx="166" cy="18" r="7"/><path d="M158 28h16l2 8h-20z"/>
+     </g>
+     <circle cx="36" cy="30" r="2.4" fill="#ff3b3b"/>
+     <path d="M44 30C70 26 100 26 140 32" stroke="#f6dca0" stroke-opacity=".5" stroke-width="1" fill="none"/>`,
+    200, 60,
+  ),
 }
 
 const img = (src, w = 64, h = 64) => ({ src, width: w, height: h })
 
 // ---------- option builders ----------
-function drift({ images, count, size, speed, direction = 'bottom', wobble = 12, rotate = true, roll = false, tilt = false, opacity = [0.75, 1], twinkle = false, density, small }) {
+function drift({ images, count, size, speed, direction = 'bottom', wobble = 12, rotate = true, roll = false, tilt = false, opacity = [0.75, 1], twinkle = false, density, small, pace = 1 }) {
   return {
     fullScreen: { enable: false },
     detectRetina: true,
@@ -109,13 +140,14 @@ function drift({ images, count, size, speed, direction = 'bottom', wobble = 12, 
       move: {
         enable: true,
         direction,
-        speed: { min: speed[0], max: speed[1] },
+        speed: { min: speed[0] * pace, max: speed[1] * pace },
         straight: false,
         random: false,
         outModes: { default: 'out' },
-        drift: { min: -0.4, max: 0.4 },
+        // No move.drift: tsParticles adds it to the velocity every frame, so the
+        // particles kept speeding up after a few seconds. Wobble gives the sway.
       },
-      wobble: { enable: wobble > 0, distance: wobble, speed: { min: -6, max: 6 } },
+      wobble: { enable: wobble > 0, distance: wobble, speed: { min: -3 * pace, max: 3 * pace } },
       rotate: rotate
         ? { value: { min: -20, max: 20 }, direction: 'random', animation: { enable: true, speed: { min: 2, max: 8 }, sync: false } }
         : { value: 0 },
@@ -128,7 +160,7 @@ function drift({ images, count, size, speed, direction = 'bottom', wobble = 12, 
   }
 }
 
-function confetti(colors, { density, small }) {
+function confetti(colors, { density, small, pace = 1 }) {
   return {
     fullScreen: { enable: false },
     detectRetina: true,
@@ -140,7 +172,7 @@ function confetti(colors, { density, small }) {
       shape: { type: ['square', 'circle'] },
       size: { value: { min: 4, max: 9 } },
       opacity: { value: 1 },
-      move: { enable: true, direction: 'bottom', speed: { min: 2, max: 5 }, outModes: { default: 'out' }, drift: { min: -1, max: 1 } },
+      move: { enable: true, direction: 'bottom', speed: { min: 2 * pace, max: 5 * pace }, outModes: { default: 'out' } },
       rotate: { value: { min: 0, max: 360 }, direction: 'random', animation: { enable: true, speed: 30 } },
       tilt: { enable: true, value: { min: 0, max: 360 }, direction: 'random', animation: { enable: true, speed: 30 } },
       roll: { enable: true, enlighten: { enable: true, value: 20 }, speed: { min: 15, max: 25 } },
@@ -150,15 +182,34 @@ function confetti(colors, { density, small }) {
 }
 
 // Returns { kind: 'particles', options } or { kind: 'fireworks', colors }.
-function buildFestival(theme, { density = 1, small = false } = {}) {
-  const o = { density, small }
+// speed: 0.6 slow · 1 normal · 1.5 fast (Admin → Site Content → Festival effects).
+// extras: 'sleigh' (Santa flies across now and then) | 'lights' (twinkling
+// light string along the top) — drawn by startFestivalExtras below.
+function buildFestival(theme, { density = 1, small = false, speed = 1 } = {}) {
+  const o = { density, small, pace: speed }
+  const snow = [img(ART.snowflake), img(ART.snowflake), img(ART.softSnow)]
   switch (theme) {
     case 'Christmas':
       return {
         kind: 'particles',
-        options: {
-          ...drift({ images: [img(ART.snowflake)], count: 70, size: [3, 11], speed: [0.6, 2], wobble: 10, opacity: [0.5, 1], ...o }),
-        },
+        options: drift({ images: snow, count: 70, size: [3, 11], speed: [0.5, 1.6], wobble: 10, opacity: [0.5, 1], ...o }),
+        extras: ['sleigh'],
+      }
+    case 'ChristmasSparkle':
+      return {
+        kind: 'particles',
+        options: drift({
+          images: [...snow, img(ART.ornament('#e3262f', '#8f0f16')), img(ART.ornament('#2fa84f', '#14612b')), img(ART.ornament('#3b82f6', '#1e3a8a')),
+            img(ART.ornament('#f5c542', '#b07d10')), img(ART.candyCane), img(ART.gift('#e3262f', '#f5c542')), img(ART.gift('#2fa84f', '#ffffff')), img(ART.star)],
+          count: 55, size: [4, 14], speed: [0.5, 1.4], wobble: 12, opacity: [0.7, 1], ...o,
+        }),
+        extras: ['sleigh'],
+      }
+    case 'ChristmasLights':
+      return {
+        kind: 'particles',
+        options: drift({ images: snow, count: 55, size: [3, 10], speed: [0.4, 1.3], wobble: 10, opacity: [0.5, 1], ...o }),
+        extras: ['lights'],
       }
     case 'NewYear':
       return { kind: 'fireworks', colors: ['#70e4fd', '#ffd166', '#ff5d8f', '#ffffff', '#b78bff', '#7dffb2'] }
@@ -228,7 +279,7 @@ function buildFestival(theme, { density = 1, small = false } = {}) {
 }
 
 // ---------- New Year fireworks (plain canvas, additive glow + fading trails) ----------
-function startFireworks(container, colors, { density = 1 } = {}) {
+function startFireworks(container, colors, { density = 1, speed = 1 } = {}) {
   const canvas = document.createElement('canvas')
   canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
   container.appendChild(canvas)
@@ -265,7 +316,7 @@ function startFireworks(container, colors, { density = 1 } = {}) {
     }
   }
   const frame = (t) => {
-    const dt = Math.min((t - last) / 16.67, 3)
+    const dt = Math.min((t - last) / 16.67, 3) * speed
     last = t
     // translucent clear = motion trails
     ctx.globalCompositeOperation = 'destination-out'
@@ -275,7 +326,7 @@ function startFireworks(container, colors, { density = 1 } = {}) {
     if (t > next) {
       launch()
       if (Math.random() < 0.3) launch()
-      next = t + rand(500, 1300) / density
+      next = t + rand(500, 1300) / density / speed
     }
     for (let i = rockets.length - 1; i >= 0; i--) {
       const r = rockets[i]
@@ -332,18 +383,76 @@ function startFireworks(container, colors, { density = 1 } = {}) {
   }
 }
 
+// ---------- Christmas extras (plain DOM + CSS animations, no library) ----------
+// Returns stop(). Never blocks clicks (the container is pointer-events:none).
+function startFestivalExtras(container, extras, { speed = 1 } = {}) {
+  if (!extras || !extras.length || !container) return () => {}
+  const nodes = []
+  const timers = []
+  const style = document.createElement('style')
+  style.textContent =
+    '@keyframes pfx-sleigh { from { transform: translateX(-260px) translateY(0) } 50% { transform: translateX(calc(50vw - 100px)) translateY(-18px) } to { transform: translateX(calc(100vw + 60px)) translateY(6px) } }' +
+    '@keyframes pfx-twinkle { 0%,100% { opacity: .35; filter: none } 50% { opacity: 1; filter: drop-shadow(0 0 6px currentColor) } }'
+  container.appendChild(style)
+  nodes.push(style)
+
+  if (extras.includes('sleigh')) {
+    const fly = () => {
+      const el = document.createElement('img')
+      el.src = ART.sleigh
+      el.alt = ''
+      el.className = 'pfx-sleigh'
+      const wide = container.clientWidth >= 640
+      el.style.cssText = 'position:absolute;left:0;top:' + (8 + Math.random() * (wide ? 22 : 14)) + '%;width:' + (wide ? 200 : 130) + 'px;height:auto;opacity:.9;' +
+        'filter:drop-shadow(0 1px 2px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(255,214,140,.55));animation:pfx-sleigh ' + (14 / speed).toFixed(1) + 's linear forwards;will-change:transform'
+      el.addEventListener('animationend', () => el.remove())
+      container.appendChild(el)
+    }
+    const first = setTimeout(fly, 2500 / speed)
+    const every = setInterval(fly, (26000 + Math.random() * 8000) / speed)
+    timers.push(() => clearTimeout(first), () => clearInterval(every))
+  }
+
+  if (extras.includes('lights')) {
+    const colors = ['#ff3b3b', '#ffd166', '#38d36b', '#4aa8ff', '#ff6fd8']
+    const strip = document.createElement('div')
+    const n = Math.max(10, Math.round(container.clientWidth / 46))
+    strip.style.cssText = 'position:absolute;left:0;right:0;top:0;height:30px;display:flex;justify-content:space-between;padding:0 10px'
+    let wire = 'M0 4'
+    for (let i = 0; i < n; i++) wire += ' Q ' + ((i + 0.5) / n) * 100 + ' 16 ' + ((i + 1) / n) * 100 + ' 4'
+    let bulbs = ''
+    for (let i = 0; i < n; i++) {
+      const c = colors[i % colors.length]
+      bulbs += '<span style="position:relative;margin-top:9px;width:8px;height:12px;border-radius:50% 50% 45% 45%;background:' + c + ';color:' + c +
+        ';animation:pfx-twinkle ' + (1.6 / speed).toFixed(2) + 's ease-in-out ' + ((i % 5) * 0.3 / speed).toFixed(2) + 's infinite"></span>'
+    }
+    strip.innerHTML = '<svg style="position:absolute;inset:0;width:100%;height:30px" preserveAspectRatio="none" viewBox="0 0 100 30"><path d="' + wire +
+      '" stroke="#2b3a2b" stroke-width="1.2" fill="none" vector-effect="non-scaling-stroke"/></svg>' + bulbs
+    container.appendChild(strip)
+    nodes.push(strip)
+  }
+
+  return () => {
+    timers.forEach((t) => t())
+    nodes.forEach((n) => n.remove())
+    container.querySelectorAll('.pfx-sleigh').forEach((i) => i.remove())
+  }
+}
+
   window.buildFestival = buildFestival
   window.startFestivalFx = function (container, theme, opts) {
     opts = opts || {}
-    var spec = buildFestival(theme, { density: opts.density || 1, small: container.clientWidth < 640 })
+    var speed = opts.speed || 1
+    var spec = buildFestival(theme, { density: opts.density || 1, speed: speed, small: container.clientWidth < 640 })
     if (!spec || !container) return function () {}
-    if (spec.kind === 'fireworks') return startFireworks(container, spec.colors, { density: opts.density || 1 })
+    if (spec.kind === 'fireworks') return startFireworks(container, spec.colors, { density: opts.density || 1, speed: speed })
+    var stopExtras = startFestivalExtras(container, spec.extras, { speed: speed })
     var stopped = false, instance = null
     var ready = window.__protonFxReady || (window.__protonFxReady = (window.loadFull ? window.loadFull(window.tsParticles) : Promise.resolve()))
     ready.then(function () {
       if (stopped) return
       return window.tsParticles.load({ id: 'festival-preview-' + (++window.__protonFxSeq || (window.__protonFxSeq = 1)), element: container, options: spec.options })
     }).then(function (inst) { instance = inst; if (stopped && inst) inst.destroy() })
-    return function () { stopped = true; if (instance) instance.destroy() }
+    return function () { stopped = true; if (instance) instance.destroy(); stopExtras() }
   }
 })()

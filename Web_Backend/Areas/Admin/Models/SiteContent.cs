@@ -151,7 +151,9 @@ namespace Web_Backend.Areas.Admin.Models
         // Keys must match frontend2/src/lib/festivalFx.js THEMES (and wwwroot/js/festival-fx.js).
         public static readonly SiteOption[] FestivalThemes =
         {
-            new("Christmas",            "Christmas",                  "Falling snowflakes"),
+            new("Christmas",            "Christmas",                  "Falling snow, and Santa's sleigh flies across now and then"),
+            new("ChristmasSparkle",     "Christmas Sparkle",          "Snow with ornaments, candy canes, gifts and stars, plus Santa's sleigh"),
+            new("ChristmasLights",      "Christmas Lights",           "Snow with a twinkling string of coloured lights along the top"),
             new("NewYear",              "New Year",                   "Fireworks bursting over the page"),
             new("ChineseNewYear",       "Chinese New Year",           "Red lanterns, red envelopes and sparkles"),
             new("SinhalaTamilNewYear",  "Sinhala & Tamil New Year",   "Falling flowers and leaves"),
@@ -167,6 +169,12 @@ namespace Web_Backend.Areas.Admin.Models
         public static readonly SiteOption[] FestivalDensities =
         {
             new("0.6", "Light"), new("1", "Normal"), new("1.6", "Heavy"),
+        };
+
+        // How fast festival effects move (snow fall, sleigh, lights, fireworks).
+        public static readonly SiteOption[] FestivalSpeeds =
+        {
+            new("0.6", "Slow"), new("1", "Normal"), new("1.5", "Fast"),
         };
 
         // When the text under the heading and the two buttons appear.
@@ -221,6 +229,7 @@ namespace Web_Backend.Areas.Admin.Models
             ["AnnouncementBgColor"] = "#0F172A",
             ["AnnouncementTextColor"] = "#FFFFFF",
             ["FestivalDensity"] = "1",
+            ["FestivalSpeed"] = "1",
             ["WheelStyle"] = "Wheel3D",
             ["WheelShape"] = "Rounded",
             ["WheelSpeed"] = "Normal",

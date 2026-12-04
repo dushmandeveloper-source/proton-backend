@@ -218,11 +218,13 @@ namespace Web_Backend.Areas.Admin.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public async Task<IActionResult> SaveFestivalSettings(string density)
+        public async Task<IActionResult> SaveFestivalSettings(string density, string speed = "1")
         {
             Auth.CheckPermission(PermissionCode.SiteContent, 'E');
             if (!SiteContentCatalog.IsValid(SiteContentCatalog.FestivalDensities, density)) return Fail("Please choose a valid option.", "festival");
+            if (!SiteContentCatalog.IsValid(SiteContentCatalog.FestivalSpeeds, speed)) return Fail("Please choose a valid speed.", "festival");
             await rep.SetSetting("FestivalDensity", density);
+            await rep.SetSetting("FestivalSpeed", speed);
             TempData["SuccessMessage"] = "Festival settings saved.";
             return RedirectToAction("Index", new { tab = "festival" });
         }

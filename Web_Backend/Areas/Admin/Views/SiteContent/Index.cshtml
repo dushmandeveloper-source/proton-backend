@@ -310,9 +310,18 @@
                                 }
                             </select>
                         </label>
+                        <label class="block">
+                            <span class="text-sm font-medium text-slate-600 dark:text-slate-300">Speed</span>
+                            <select name="speed" id="festival-speed" onchange="previewFestival()" class="@input mt-1">
+                                @foreach (var o in SiteContentCatalog.FestivalSpeeds)
+                                {
+                                    <option value="@o.Value" selected="@(S("FestivalSpeed") == o.Value)">@o.Label</option>
+                                }
+                            </select>
+                        </label>
                         @if (canEdit)
                         {
-                            <button type="submit" class="@btnGhost"><i data-lucide="save" class="w-4 h-4"></i> Save amount</button>
+                            <button type="submit" class="@btnGhost"><i data-lucide="save" class="w-4 h-4"></i> Save amount &amp; speed</button>
                         }
                     </form>
                 </div>
@@ -785,7 +794,8 @@
             if (!festivalTheme) return;
             if (festivalStop) festivalStop();
             const density = parseFloat(document.getElementById('festival-density')?.value || '1');
-            festivalStop = window.startFestivalFx(canvas, festivalTheme, { density });
+            const speed = parseFloat(document.getElementById('festival-speed')?.value || '1');
+            festivalStop = window.startFestivalFx(canvas, festivalTheme, { density, speed });
             document.querySelectorAll('.fest-pick').forEach(b => {
                 const on = b.dataset.theme === festivalTheme;
                 b.classList.toggle('border-[#7c3aed]', on);
