@@ -655,7 +655,8 @@ namespace Web_Backend.Controllers.Api
                     status = a.Status,
                     released = a.ResultReleasedDate.HasValue,
                     releasedAt = a.ResultReleasedDate,
-                    passed = a.ResultReleasedDate.HasValue ? a.Passed : null
+                    passed = a.ResultReleasedDate.HasValue ? a.Passed : null,
+                    isAssignment = assignmentIds.Contains(a.ExamID)
                 }));
         }
 

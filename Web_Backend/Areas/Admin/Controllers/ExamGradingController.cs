@@ -46,6 +46,10 @@ namespace Web_Backend.Areas.Admin.Controllers
             var assignmentIds = (await examRep.GetList(new ExamSearchView())).Where(e => e.IsAssignment).Select(e => e.ExamID).ToHashSet();
             var grading = (await attemptRep.ListPendingGrading()).Where(a => !assignmentIds.Contains(a.ExamID)).ToList();
             var review = (await attemptRep.ListAdminReviewQueue()).Where(a => !assignmentIds.Contains(a.ExamID)).ToList();
+            // Fully graded but the lecturer hasn't approved yet: admin can release these directly.
+            var inReview = review.Select(a => a.AttemptID).ToHashSet();
+            review.AddRange((await attemptRep.ListTeacherReviewQueue())
+                .Where(a => !assignmentIds.Contains(a.ExamID) && !inReview.Contains(a.AttemptID)));
 
             var services = HttpContext.RequestServices;
             var batches = (await services.GetRequiredService<ICourseScheduleData>().GetList(new CourseScheduleSearchView { IsActive = "A" }))
@@ -84,6 +88,95 @@ namespace Web_Backend.Areas.Admin.Controllers
         }
 
         // ---------- Phase 3: admin review queue (2nd stage of the approval gate) ----------
+
+        // Admin override (lecturer unavailable): mark a written answer.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveGrade(string attemptId, string questionId, decimal marksAwarded)
+        {
+            Auth.CheckPermission(PermissionCode.Exams, 'E');
+            try
+            {
+                await attemptRep.GradeWritten(attemptId, questionId, marksAwarded);
+                TempData["SuccessMessage"] = "Grade saved.";
+            }
+            catch (Exception ex)
+            {
+                TempData["ErrorMessage"] = "Could not save grade: " + CleanSql(ex.Message);
+            }
+            return RedirectToAction("Grade", new { attemptId });
+        }
+
+        // Admin override: approve on the lecturer's behalf (if they haven't)
+        // and release at once. One or many attempts (checkbox list). Each
+        // still goes through the normal procs, so an attempt that isn't
+        // fully graded is refused, never released half-marked.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ReleaseNow(List<string> attemptIds, string? returnTo)
+        {
+            Auth.CheckPermission(PermissionCode.Exams, 'E');
+            var user = Auth.GetUser();
+            attemptIds = (attemptIds ?? new()).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().ToList();
+            if (attemptIds.Count == 0)
+            {
+                TempData["ErrorMessage"] = "No attempts selected.";
+                return RedirectToAction("Index", new { tab = "review" });
+            }
+
+            int released = 0, emailFails = 0;
+            var failures = new List<string>();
+            foreach (var id in attemptIds)
+            {
+                var attempt = await attemptRep.Get(id);
+                if (attempt == null) { failures.Add($"{id} (not found)"); continue; }
+                try
+                {
+                    if (attempt.TeacherReviewStatus != "Approved")
+                        await attemptRep.TeacherApprove(id, user!.Id);
+                    var row = await attemptRep.AdminApprove(id, user!.Id);
+                    if (row != null && !await NotifyReleased(row, attempt.StudentID)) emailFails++;
+                    released++;
+                }
+                catch (Exception ex)
+                {
+                    failures.Add($"{attempt.StudentName} – {attempt.ExamTitle} ({CleanSql(ex.Message)})");
+                }
+            }
+
+            var msg = $"{released} result{(released == 1 ? "" : "s")} released.";
+            if (emailFails > 0) msg += $" {emailFails} notification email{(emailFails == 1 ? "" : "s")} could not be sent — check Email Settings.";
+            if (failures.Count > 0) TempData["ErrorMessage"] = msg + $" Not released: {string.Join("; ", failures)}";
+            else TempData["SuccessMessage"] = msg;
+
+            return returnTo == "grade" && attemptIds.Count == 1
+                ? RedirectToAction("Grade", new { attemptId = attemptIds[0] })
+                : RedirectToAction("Index", new { tab = "review" });
+        }
+
+        // Email + in-app notification for a released exam result. Returns
+        // whether the email went out (the release itself never rolls back).
+        private async Task<bool> NotifyReleased(ExamAttempt released, string studentId)
+        {
+            var verdict = released.Passed == true ? "Pass" : "Fail";
+            var sent = await emailSender.SendTemplateEmailAsync(
+                toEmail: released.StudentEmail,
+                toName: released.StudentName,
+                templateCode: "RESULT_RELEASED",
+                description: $"Your result for \"{released.ExamTitle}\" has been released. Result: {verdict}. " +
+                             "Log in to your student dashboard for more details.");
+            var student = await HttpContext.RequestServices.GetRequiredService<IStudentData>().Get(studentId);
+            await HttpContext.RequestServices.GetRequiredService<NotificationService>().NotifyUser(student?.UserID, "GradeReleased", "Exam result released",
+                $"Your result for \"{released.ExamTitle}\" is available.",
+                $"/Student/ExamAttempt/Result?attemptId={Uri.EscapeDataString(released.AttemptID)}", released.AttemptID);
+            return sent;
+        }
+
+        private static string CleanSql(string m)
+        {
+            var i = m.IndexOf(". Script:", StringComparison.Ordinal);
+            return i > 0 ? m[..i] : m;
+        }
 
         // Back-compat alias for the old separate AdminReview page/links.
         [HttpGet]
@@ -131,54 +224,23 @@ namespace Web_Backend.Areas.Admin.Controllers
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
             var user = Auth.GetUser();
-
             try
             {
-                // edu.ExamAttempt_AdminApprove enforces server-side that
-                // TeacherReviewStatus must already be 'Approved' -- this
-                // action never bypasses that ordering even if reached
-                // directly (e.g. a forged POST), since the enforcement
-                // boundary lives in the stored procedure, not in this
-                // controller.
+                // edu.ExamAttempt_AdminApprove still requires the lecturer's
+                // approval first (ReleaseNow is the override that doesn't).
+                var attempt = await attemptRep.Get(attemptId);
+                if (attempt == null) throw new InvalidOperationException("Attempt not found");
                 var released = await attemptRep.AdminApprove(attemptId, user!.Id);
-
-                var emailSent = false;
-                if (released != null)
-                {
-                    // Pass/Fail only -- released.Passed is computed from
-                    // TotalMarksAwarded vs. PassingMarks/PassingPercentage
-                    // and NEVER exposes the numeric mark itself in the
-                    // email body below.
-                    var verdict = released.Passed == true ? "Pass" : "Fail";
-                    var description = $"Your result for \"{released.ExamTitle}\" has been released. Result: {verdict}. " +
-                                      "Log in to your student dashboard for more details.";
-
-                    emailSent = await emailSender.SendTemplateEmailAsync(
-                        toEmail: released.StudentEmail,
-                        toName: released.StudentName,
-                        templateCode: "RESULT_RELEASED",
-                        description: description);
-
-                    var gradedStudent = await HttpContext.RequestServices.GetRequiredService<IStudentData>().Get(released.StudentID);
-                    await HttpContext.RequestServices.GetRequiredService<NotificationService>().NotifyUser(gradedStudent?.UserID, "GradeReleased", "Exam result released",
-                        $"Your result for \"{released.ExamTitle}\" is available.",
-                        "/Student/MyResults/Index", released.AttemptID);
-                }
-
-                // The approval itself already succeeded and is not rolled back
-                // if the email fails to send (SendTemplateEmailAsync never
-                // throws -- it returns false and logs internally), so the
-                // message must reflect the email outcome accurately rather
-                // than always claiming the student was notified.
+                // The proc's result row has no StudentID -- take it from the attempt.
+                var emailSent = released == null || await NotifyReleased(released, attempt.StudentID);
                 TempData["SuccessMessage"] = emailSent
                     ? "Approved and released. The student has been notified."
                     : "Approved and released, but the notification email could not be sent. Check Email Settings and notify the student manually if needed.";
             }
-            catch (System.Exception ex)
+            catch (Exception ex)
             {
-                TempData["ErrorMessage"] = "Could not approve: " + ex.Message;
+                TempData["ErrorMessage"] = "Could not approve: " + CleanSql(ex.Message);
             }
-
             return RedirectToAction("Index", new { tab = "review" });
         }
 

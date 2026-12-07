@@ -5,7 +5,13 @@
     var ordered = ((List<ExamAttemptAnswer>)ViewBag.Answers).OrderBy(a => a.SortOrder).ToList();
     var optionsByQuestion = ViewBag.OptionsByQuestion as Dictionary<string, List<ExamQuestionOption>> ?? new();
     var violations = ViewBag.Violations as List<ExamAttemptViolation> ?? new();
-    var canApprove =attempt.TeacherReviewStatus == "Approved" && attempt.AdminReviewStatus != "Approved";
+    var canEdit = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Exams, 'E');
+    var isFinal = attempt.Status is "Submitted" or "Expired" or "Terminated";
+    var released = attempt.AdminReviewStatus == "Approved";
+    // Admin override: grade written answers while not yet fully graded, and
+    // release once fully graded -- with or without the lecturer's approval.
+    var canGrade = canEdit && isFinal && !attempt.IsFullyGraded;
+    var canRelease = canEdit && isFinal && attempt.IsFullyGraded && !released;
 }
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css" integrity="sha384-u1zONI5gPXUx0UKI62c75/zww972y0v2rSK5ZYlVdS6xEuWDeZWUI66v6t1gvlXJ" crossorigin="anonymous">
@@ -37,9 +43,12 @@
             <div>
                 <div class="flex items-center gap-2 flex-wrap">
                     <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">@attempt.ExamTitle</h2>
-                    <span class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-full px-2.5 py-1">
-                        <i data-lucide="eye" class="w-3 h-3"></i> Read-only
-                    </span>
+                    @if (!canGrade && !canRelease)
+                    {
+                        <span class="inline-flex items-center gap-1 text-xs font-medium text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 rounded-full px-2.5 py-1">
+                            <i data-lucide="eye" class="w-3 h-3"></i> Read-only
+                        </span>
+                    }
                 </div>
                 <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">@attempt.StudentName</p>
                 <p class="text-xs text-slate-400 dark:text-slate-500 mt-2">
@@ -61,25 +70,31 @@
                 <p class="text-xs text-slate-400 dark:text-slate-500 mt-1">
                     Status: @attempt.Status &middot; Fully Graded: @(attempt.IsFullyGraded ? "Yes" : "No")
                 </p>
-                @if (canApprove)
+                @if (canRelease)
                 {
-                    <form asp-action="AdminApprove" asp-controller="ExamGrading" asp-area="Admin" method="post" class="mt-3">
-                        @Html.AntiForgeryToken()
-                        <input type="hidden" name="attemptId" value="@attempt.AttemptID" />
-                        <button type="submit" class="px-4 py-2 rounded-xl font-medium text-sm bg-[#7c3aed] text-white hover:bg-[#6d28d9] shadow-sm transition-all">
-                            Approve &amp; Release
+                    var lecturerApproved = attempt.TeacherReviewStatus == "Approved";
+                    <form asp-action="ReleaseNow" asp-controller="ExamGrading" asp-area="Admin" method="post" class="mt-3"
+                          onsubmit="return confirm('@(lecturerApproved ? "Release this result to the student now?" : "The lecturer has not approved this yet. Approve on their behalf and release it to the student now?")');">
+                        <input type="hidden" name="attemptIds" value="@attempt.AttemptID" />
+                        <input type="hidden" name="returnTo" value="grade" />
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-medium text-sm bg-[#7c3aed] text-white hover:bg-[#6d28d9] shadow-sm transition-all">
+                            <i data-lucide="send" class="w-4 h-4"></i> @(lecturerApproved ? "Approve & Release" : "Release now")
                         </button>
                     </form>
+                    @if (!lecturerApproved)
+                    {
+                        <p class="text-xs text-amber-600 dark:text-amber-400 mt-1.5">Lecturer hasn&rsquo;t approved yet &mdash; you can release it yourself.</p>
+                    }
                 }
-                else if (attempt.AdminReviewStatus == "Approved")
+                else if (released)
                 {
                     <span class="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-600 dark:text-emerald-300 mt-3">
                         <i data-lucide="check-circle" class="w-4 h-4"></i> Released
                     </span>
                 }
-                else
+                else if (canGrade)
                 {
-                    <p class="text-xs text-slate-400 dark:text-slate-500 mt-3">Awaiting teacher approval first</p>
+                    <p class="text-xs text-amber-600 dark:text-amber-400 mt-3">Mark every written answer below, then release.</p>
                 }
             </div>
         </div>
@@ -120,14 +135,32 @@
                         <div class="rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-700 p-4">
                             <p class="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">@(string.IsNullOrEmpty(ans.WrittenAnswerText) ? "(no answer submitted)" : ans.WrittenAnswerText)</p>
                         </div>
-                        <p class="text-sm font-medium text-slate-600 dark:text-slate-300">
-                            Marks awarded:
-                            <span class="text-[#7c3aed] dark:text-[#a78bfa]">@(ans.MarksAwarded?.ToString() ?? "Not yet graded by lecturer")</span>
-                            @if (ans.MarksAwarded.HasValue)
-                            {
-                                @:/ @ans.Marks
-                            }
-                        </p>
+                        @if (canGrade)
+                        {
+                            <form asp-action="SaveGrade" asp-controller="ExamGrading" asp-area="Admin" method="post" class="flex items-center gap-2 flex-wrap">
+                                <input type="hidden" name="attemptId" value="@attempt.AttemptID" />
+                                <input type="hidden" name="questionId" value="@ans.QuestionID" />
+                                <label for="m-@ans.QuestionID" class="text-sm font-medium text-slate-600 dark:text-slate-300">Marks</label>
+                                <input id="m-@ans.QuestionID" type="number" name="marksAwarded" min="0" max="@ans.Marks" step="0.5" required
+                                       value="@(ans.MarksAwarded?.ToString("0.##"))"
+                                       class="w-24 rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 px-3 py-1.5 text-sm outline-none focus:border-[#7c3aed] focus:ring-1 focus:ring-[#7c3aed]" />
+                                <span class="text-sm text-slate-500 dark:text-slate-400">/ @ans.Marks</span>
+                                <button type="submit" class="px-3 py-1.5 rounded-xl font-medium text-sm bg-[#7c3aed] text-white hover:bg-[#6d28d9] transition-all">
+                                    @(ans.MarksAwarded.HasValue ? "Update" : "Save")
+                                </button>
+                            </form>
+                        }
+                        else
+                        {
+                            <p class="text-sm font-medium text-slate-600 dark:text-slate-300">
+                                Marks awarded:
+                                <span class="text-[#7c3aed] dark:text-[#a78bfa]">@(ans.MarksAwarded?.ToString() ?? "Not yet graded")</span>
+                                @if (ans.MarksAwarded.HasValue)
+                                {
+                                    @:/ @ans.Marks
+                                }
+                            </p>
+                        }
                     </div>
                 }
             </div>
