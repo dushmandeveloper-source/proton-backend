@@ -40,6 +40,9 @@ namespace Web_Backend.Areas.Admin.Data
         public Task<List<ExamAttempt>> ListPendingGrading() =>
             db.GetList<ExamAttempt, object>("edu.ExamAttempt_ListPendingGrading", new { APIKey = AppData.GetAPIKey() });
 
+        public Task FinishGrading(string attemptId, string userId) =>
+            db.Execute("edu.ExamAttempt_FinishGrading", new { APIKey = AppData.GetAPIKey(), AttemptID = attemptId, LogUserID = userId });
+
         public Task GradeWritten(string attemptId, string questionId, decimal marksAwarded) =>
             db.ExecuteNonQuery("edu.ExamAttemptAnswer_GradeWritten", new
             {

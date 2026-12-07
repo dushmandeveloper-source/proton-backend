@@ -94,7 +94,14 @@
                 }
                 else if (canGrade)
                 {
-                    <p class="text-xs text-amber-600 dark:text-amber-400 mt-3">Mark every written answer below, then release.</p>
+                    <p class="text-xs text-amber-600 dark:text-amber-400 mt-3 max-w-xs ml-auto">Mark every written answer below. Questions the student left blank can't be marked &mdash; finish grading to give them 0.</p>
+                    <form asp-action="FinishGrading" asp-controller="ExamGrading" asp-area="Admin" method="post" class="mt-2"
+                          onsubmit="return confirm('Finish grading? Every unanswered question gets 0 marks, then the result can be released.');">
+                        <input type="hidden" name="attemptId" value="@attempt.AttemptID" />
+                        <button type="submit" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl font-medium text-sm border border-[#7c3aed] text-[#7c3aed] dark:text-[#a78bfa] dark:border-[#a78bfa] hover:bg-[#7c3aed]/5 transition-all">
+                            <i data-lucide="check-check" class="w-4 h-4"></i> Finish grading
+                        </button>
+                    </form>
                 }
             </div>
         </div>

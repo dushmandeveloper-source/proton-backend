@@ -107,6 +107,25 @@ namespace Web_Backend.Areas.Admin.Controllers
             return RedirectToAction("Grade", new { attemptId });
         }
 
+        // Admin override for attempts stuck in grading (blank answers can't
+        // be marked, so they'd never become fully graded): unanswered = 0.
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> FinishGrading(string attemptId)
+        {
+            Auth.CheckPermission(PermissionCode.Exams, 'E');
+            try
+            {
+                await attemptRep.FinishGrading(attemptId, Auth.GetUserId());
+                TempData["SuccessMessage"] = "Grading finished. Unanswered questions were given 0 marks. You can release the result now.";
+            }
+            catch (Exception ex)
+            {
+                TempData["ErrorMessage"] = "Could not finish grading: " + CleanSql(ex.Message);
+            }
+            return RedirectToAction("Grade", new { attemptId });
+        }
+
         // Admin override: approve on the lecturer's behalf (if they haven't)
         // and release at once. One or many attempts (checkbox list). Each
         // still goes through the normal procs, so an attempt that isn't

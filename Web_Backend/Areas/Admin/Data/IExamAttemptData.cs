@@ -13,6 +13,8 @@ namespace Web_Backend.Areas.Admin.Data
         Task Submit(string attemptId, bool isForced = false, bool terminate = false);
         Task<List<ExamAttempt>> ListPendingGrading();
         Task GradeWritten(string attemptId, string questionId, decimal marksAwarded);
+        // 0135: close grading -- unanswered questions count as 0.
+        Task FinishGrading(string attemptId, string userId);
         Task<int> CountByExamAndStudent(string examId, string studentId);
         Task<List<ExamAttempt>> ListOverdue(int graceSeconds);
         // 0125: assignments are one sitting -- ping, and attempts not seen for a while.
