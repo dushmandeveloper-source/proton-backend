@@ -265,6 +265,8 @@ namespace Web_Backend.Areas.Admin.Models
     {
         public Student Student { get; set; } = new();
         public List<CourseRegistrationDetailViewModel> Registrations { get; set; } = new();
+        public ApplicationState<ExamApplicationForm> ExamApplication { get; set; } = new();
+        public ApplicationState<UniversityApplicationForm> UniversityApplication { get; set; } = new();
     }
 
     // Public self-registration payload (Controllers/Api/StudentsApiController.cs).

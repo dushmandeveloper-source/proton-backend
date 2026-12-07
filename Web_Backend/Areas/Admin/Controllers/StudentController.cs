@@ -229,7 +229,55 @@ namespace Web_Backend.Areas.Admin.Controllers
                 detailModels.Add(new CourseRegistrationDetailViewModel { Registration = reg, Payments = payments, Installments = installments, PaymentReminders = !remindersOff.Contains(reg.RegistrationID) });
             }
 
-            return new StudentDetailsPageViewModel { Student = student, Registrations = detailModels };
+            var apps = HttpContext.RequestServices.GetRequiredService<IStudentApplicationData>();
+            return new StudentDetailsPageViewModel
+            {
+                Student = student,
+                Registrations = detailModels,
+                ExamApplication = await apps.LoadExam(student),
+                UniversityApplication = await apps.LoadUniversity(student)
+            };
+        }
+
+        // Official PDF of a student's Placement Exam / University Application
+        // (Classes/ApplicationPdf.cs). type = exam | university.
+        [HttpGet]
+        public async Task<IActionResult> ApplicationPdf(string id, string type, [FromServices] IStudentApplicationData apps)
+        {
+            Auth.CheckPermission(PermissionCode.Students, 'V');
+            var student = await rep.Get(id);
+            if (student == null) return NotFound();
+
+            var appType = ApplicationTypes.Normalize(type);
+            byte[] pdf;
+            if (appType == ApplicationTypes.University)
+            {
+                var st = await apps.LoadUniversity(student);
+                if (!st.Exists) return NotFound();
+                pdf = Web_Backend.Classes.ApplicationPdf.University(student, st);
+            }
+            else
+            {
+                var st = await apps.LoadExam(student);
+                if (!st.Exists) return NotFound();
+                pdf = Web_Backend.Classes.ApplicationPdf.Exam(student, st);
+            }
+
+            var safeName = string.Concat((student.FullName ?? "student").Split(Path.GetInvalidFileNameChars())).Replace(' ', '_');
+            var label = appType == ApplicationTypes.University ? "University_Application" : "Exam_Application";
+            return File(pdf, "application/pdf", $"{label}_{student.StudentID}_{safeName}.pdf");
+        }
+
+        // Reopens a submitted application so the student can edit it again.
+        [HttpPost, ValidateAntiForgeryToken]
+        public async Task<IActionResult> UnlockApplication(string id, string type, [FromServices] IStudentApplicationData apps)
+        {
+            Auth.CheckPermission(PermissionCode.Students, 'E');
+            var appType = ApplicationTypes.Normalize(type);
+            var ok = await apps.Unlock(id, appType, Auth.GetUserId());
+            if (ok) TempData["SuccessMessage"] = ApplicationTypes.Title(appType) + " unlocked — the student can edit and resubmit it.";
+            else TempData["ErrorMessage"] = "That application is not currently submitted.";
+            return Redirect($"/Admin/Student/Details/{Uri.EscapeDataString(id)}#applications");
         }
 
         [HttpPost, ValidateAntiForgeryToken]

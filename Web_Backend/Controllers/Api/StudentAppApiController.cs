@@ -433,7 +433,9 @@ namespace Web_Backend.Controllers.Api
                 totalMarks = attempt.TotalMarks,
                 passed = released ? attempt.Passed : null,
                 // Online assignment: answers can be reviewed once released (GET .../review).
-                isAssignment = resultExam?.IsAssignment ?? false
+                isAssignment = resultExam?.IsAssignment ?? false,
+                // Exams: answers + correct options once released; assignments: any submitted attempt.
+                canReview = !attempt.IsInProgress && (resultExam?.IsAssignment == true || released)
             });
         }
 
@@ -447,10 +449,12 @@ namespace Web_Backend.Controllers.Api
             if (student == null) return Unauthorized();
             if (attempt == null) return NotFound(new { message = "Attempt not found." });
             var exam = await examRep.Get(attempt.ExamID);
-            if (exam == null || !exam.IsAssignment)
-                return Conflict(new { message = "Answers can only be viewed for online assignments." });
+            if (exam == null)
+                return NotFound(new { message = "Exam not found." });
             if (attempt.IsInProgress)
                 return Conflict(new { message = "Submit this attempt first to see your answers." });
+            if (!exam.IsAssignment)
+                return await ExamReview(attempt, exam);
 
             // Any submitted attempt (same as the portal): MCQs show right/wrong and
             // the correct option at once; total and written marks once released.
@@ -498,6 +502,68 @@ namespace Web_Backend.Controllers.Api
                 questions
             });
         }
+
+        // Proctored exam, once its result is released: score, every answer
+        // right/wrong with the correct option, and the strikes (same as the
+        // portal's Student/ExamAttempt/Result). Same JSON shape as an
+        // assignment review, plus isExam/strikes.
+        private async Task<IActionResult> ExamReview(Areas.Admin.Models.ExamAttempt attempt, Areas.Admin.Models.Exam exam)
+        {
+            if (!attempt.ResultReleasedDate.HasValue)
+                return Conflict(new { message = "Your answers will be available once your result is released." });
+
+            var answers = (await attemptRep.ListAnswers(attempt.AttemptID)).OrderBy(a => a.SortOrder).ToList();
+            var questions = new List<object>();
+            foreach (var a in answers)
+            {
+                var options = a.IsMCQ ? (await examRep.GetOptions(a.QuestionID)).OrderBy(o => o.SortOrder).ToList() : new();
+                questions.Add(new
+                {
+                    id = a.QuestionID,
+                    type = a.QuestionType,
+                    text = a.QuestionTextLatex,
+                    imageUrl = AbsoluteUrl(a.ImageURL),
+                    marks = a.Marks,
+                    marksAwarded = a.MarksAwarded,
+                    isCorrect = a.IsCorrect,
+                    selectedOptionId = a.SelectedOptionID,
+                    writtenAnswer = a.WrittenAnswerText ?? "",
+                    options = options.Select(o => new { id = o.OptionID, text = o.OptionTextLatex, correct = o.IsCorrect })
+                });
+            }
+            var strikes = (await attemptRep.ListViolations(attempt.AttemptID))
+                .Where(v => v.CountsAsStrike).OrderBy(v => v.StrikeNumber ?? 0)
+                .Select(v => new { number = v.StrikeNumber ?? 0, type = v.ViolationType, label = ViolationLabel(v.ViolationType) });
+            return Ok(new
+            {
+                attemptId = attempt.AttemptID,
+                title = exam.ExamTitle,
+                isExam = true,
+                marks = attempt.TotalMarksAwarded,
+                totalMarks = attempt.TotalMarks,
+                passed = attempt.Passed,
+                remark = "",
+                releasedAt = attempt.ResultReleasedDate,
+                released = true,
+                showMarks = true,
+                attemptNumber = attempt.AttemptNumber,
+                submittedAt = SriLankaTime.FromUtc(attempt.SubmittedDate),
+                attempts = Array.Empty<object>(),
+                strikeCount = attempt.StrikeCount,
+                strikes,
+                questions
+            });
+        }
+
+        private static string ViolationLabel(string type) => type switch
+        {
+            "TabSwitch" => "Switched to another tab or app",
+            "WindowBlur" => "Left the exam window",
+            "FullscreenExit" => "Exited full screen",
+            "CopyPaste" => "Tried to copy or paste",
+            "RightClick" => "Right-clicked on the page",
+            _ => type
+        };
 
         // Home screen: the portal dashboard's numbers, courses, pending
         // payments and alerts, in one call (same queries and rules as

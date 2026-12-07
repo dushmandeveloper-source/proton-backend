@@ -1,0 +1,378 @@
+@using Web_Backend.Areas.Admin.Models
+@model StudentApplicationsViewModel
+@{
+    ViewData["Title"] = "Applications";
+    var isExam = Model.Active == ApplicationTypes.Exam;
+    var exam = Model.Exam;
+    var uni = Model.University;
+    var ef = exam.Form;
+    var uf = uni.Form;
+
+    const string inputCls = "w-full rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#5a43f1]/30 focus:border-[#5a43f1] disabled:bg-slate-50 disabled:text-slate-500 dark:disabled:bg-slate-800/60 dark:disabled:text-slate-400 transition";
+    const string labelCls = "flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5";
+
+    string StatusText(string s) => s switch { "Submitted" => "Submitted — locked for review", "Unlocked" => "Reopened for changes", "Draft" => "Draft saved", _ => "Not started" };
+    string StatusCls(string s) => s switch
+    {
+        "Submitted" => "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300",
+        "Unlocked" => "bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300",
+        "Draft" => "bg-indigo-50 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300",
+        _ => "bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-300"
+    };
+    string StatusIcon(string s) => s switch { "Submitted" => "lock", "Unlocked" => "unlock", "Draft" => "pencil", _ => "circle-dashed" };
+}
+
+@functions {
+    // "from profile" / "from exam app" chip next to a prefilled field.
+    Microsoft.AspNetCore.Html.IHtmlContent Src(Dictionary<string, string> sources, string key)
+    {
+        if (!sources.TryGetValue(key, out var from)) return Microsoft.AspNetCore.Html.HtmlString.Empty;
+        var text = from == ApplicationPrefill.FromExam ? "from exam app" : "from profile";
+        return new Microsoft.AspNetCore.Html.HtmlString(
+            $"<span class=\"inline-flex items-center gap-1 text-[10px] font-medium text-[#5a43f1] dark:text-[#a78bfa] bg-[#5a43f1]/5 dark:bg-[#a78bfa]/10 px-1.5 py-0.5 rounded-md\"><i data-lucide=\"sparkles\" class=\"w-3 h-3\"></i>{text}</span>");
+    }
+    Microsoft.AspNetCore.Html.IHtmlContent Req() =>
+        new Microsoft.AspNetCore.Html.HtmlString("<span class=\"text-rose-500\">*</span>");
+}
+
+<div class="max-w-4xl mx-auto space-y-6 page-enter">
+    <div>
+        <h2 class="text-2xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">Applications</h2>
+        <p class="text-slate-500 dark:text-slate-400 text-sm mt-1">Apply for the placement exam and for a university program. We fill in what we already know from your profile — check it, complete the rest and submit.</p>
+    </div>
+
+    @* Two status cards double as tabs *@
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" role="tablist">
+        @foreach (var (key, title, icon, st) in new[] {
+            ("exam", "Placement Exam Application", "file-text", exam.Status),
+            ("university", "University Application", "graduation-cap", uni.Status) })
+        {
+            var active = (key == "exam") == isExam;
+            <a href="?type=@key" role="tab" aria-selected="@(active ? "true" : "false")"
+               class="group flex items-start gap-4 p-5 rounded-[20px] border transition-all duration-200 @(active ? "bg-white dark:bg-slate-900/60 border-[#5a43f1] ring-2 ring-[#5a43f1]/15 shadow-sm" : "bg-white/60 dark:bg-slate-900/30 border-slate-100 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-500")">
+                <span class="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 @(active ? "bg-[#5a43f1] text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400")">
+                    <i data-lucide="@icon" class="w-5 h-5"></i>
+                </span>
+                <span class="min-w-0">
+                    <span class="block text-sm font-semibold text-slate-800 dark:text-slate-100">@title</span>
+                    <span class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold @StatusCls(st)"><i data-lucide="@StatusIcon(st)" class="w-3 h-3"></i>@StatusText(st)</span>
+                </span>
+            </a>
+        }
+    </div>
+
+    @if (Model.Errors.Count > 0)
+    {
+        <div class="rounded-2xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/50 p-4" role="alert">
+            <p class="text-sm font-semibold text-rose-700 dark:text-rose-300 flex items-center gap-2"><i data-lucide="alert-circle" class="w-4 h-4"></i>Please fix the following:</p>
+            <ul class="mt-2 ml-6 list-disc text-sm text-rose-700 dark:text-rose-300 space-y-0.5">
+                @foreach (var e in Model.Errors) { <li>@e</li> }
+            </ul>
+        </div>
+    }
+
+    @if (isExam)
+    {
+        var locked = exam.IsLocked;
+        <form asp-action="SaveExam" method="post" class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden" novalidate>
+            <div class="px-6 sm:px-8 pt-7 pb-5 border-b border-slate-100 dark:border-slate-700">
+                <h3 class="text-lg font-bold text-slate-800 dark:text-slate-100">Placement Exam Application</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Applicants must be 17–25 years old. Fields marked <span class="text-rose-500">*</span> are required.</p>
+                @if (locked)
+                {
+                    <div class="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-4 py-3 text-sm">
+                        <i data-lucide="lock" class="w-4 h-4 flex-shrink-0"></i>
+                        Submitted on @exam.SubmittedDate?.ToString("d MMM yyyy") and locked for review. Contact us if something needs changing.
+                    </div>
+                }
+            </div>
+
+            <fieldset @(locked ? "disabled" : "") class="px-6 sm:px-8 py-6 space-y-8">
+                <section>
+                    <h4 class="text-sm font-bold text-[#5a43f1] dark:text-[#a78bfa] mb-4">Personal details</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+                        <div><label for="Surname" class="@labelCls">Surname @Src(exam.Sources, "Surname")</label><input id="Surname" name="Surname" value="@ef.Surname" class="@inputCls" autocomplete="family-name" /></div>
+                        <div><label for="GivenName" class="@labelCls">Given name @Req() @Src(exam.Sources, "GivenName")</label><input id="GivenName" name="GivenName" value="@ef.GivenName" required class="@inputCls" autocomplete="given-name" /></div>
+                        <div><label for="DateOfBirth" class="@labelCls">Date of birth @Req() @Src(exam.Sources, "DateOfBirth")</label><input id="DateOfBirth" name="DateOfBirth" type="date" value="@ef.DateOfBirth?.ToString("yyyy-MM-dd")" required class="@inputCls" /></div>
+                        <div>
+                            <label for="ageOut" class="@labelCls">Age</label>
+                            <output id="ageOut" class="block w-full rounded-xl border border-dashed border-slate-200 dark:border-slate-600 px-4 py-2.5 text-sm text-slate-600 dark:text-slate-300">@(ef.Age?.ToString() ?? "—")</output>
+                            <p id="ageWarn" class="hidden mt-1 text-xs text-amber-600 dark:text-amber-400">Applicants must be 17–25 years old.</p>
+                        </div>
+                        <div><label for="NicOrPassport" class="@labelCls">NIC / passport number @Req() @Src(exam.Sources, "NicOrPassport")</label><input id="NicOrPassport" name="NicOrPassport" value="@ef.NicOrPassport" required class="@inputCls" placeholder="e.g. 200512345678" /></div>
+                        <div>
+                            <label for="Gender" class="@labelCls">Gender @Req() @Src(exam.Sources, "Gender")</label>
+                            <select id="Gender" name="Gender" required class="@inputCls">
+                                <option value="">Select</option>
+                                @foreach (var g in ApplicationOptions.Genders) { <option selected="@(ef.Gender == g)">@g</option> }
+                            </select>
+                        </div>
+                    </div>
+                </section>
+
+                <section>
+                    <h4 class="text-sm font-bold text-[#5a43f1] dark:text-[#a78bfa] mb-4">School &amp; A/L details</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+                        <div class="md:col-span-2"><label for="SchoolName" class="@labelCls">School name @Req()</label><input id="SchoolName" name="SchoolName" value="@ef.SchoolName" required class="@inputCls" /></div>
+                        <div>
+                            <label for="ALStream" class="@labelCls">A/L subject stream @Req()</label>
+                            <select id="ALStream" name="ALStream" required class="@inputCls">
+                                <option value="">Select stream</option>
+                                @foreach (var s in ApplicationOptions.Streams) { <option selected="@(ef.ALStream == s)">@s</option> }
+                            </select>
+                        </div>
+                        <div>
+                            <label for="PreferredSubject" class="@labelCls">Preferred subject for the exam @Req()</label>
+                            <select id="PreferredSubject" name="PreferredSubject" required class="@inputCls">
+                                <option value="">Select subject</option>
+                                @foreach (var s in ApplicationOptions.Subjects) { <option selected="@(ef.PreferredSubject == s)">@s</option> }
+                            </select>
+                        </div>
+                        <div>
+                            <label for="PassedAllThree" class="@labelCls">Did you pass all 3 subjects at G.C.E A/L? @Req()</label>
+                            <select id="PassedAllThree" name="PassedAllThree" required class="@inputCls">
+                                <option value="">Select</option>
+                                @foreach (var s in new[] { "Yes", "No", "Results pending" }) { <option selected="@(ef.PassedAllThree == s)">@s</option> }
+                            </select>
+                        </div>
+                        <div><label for="ALYear" class="@labelCls">Year of completing G.C.E A/L</label><input id="ALYear" name="ALYear" value="@ef.ALYear" inputmode="numeric" maxlength="4" class="@inputCls" placeholder="e.g. 2025" /></div>
+                        <div>
+                            <label for="ALAttempts" class="@labelCls">A/L attempts @Req()</label>
+                            <select id="ALAttempts" name="ALAttempts" required class="@inputCls">
+                                <option value="">Select</option>
+                                @foreach (var s in ApplicationOptions.Attempts) { <option selected="@(ef.ALAttempts == s)">@s</option> }
+                            </select>
+                        </div>
+                    </div>
+                </section>
+
+                <section>
+                    <h4 class="text-sm font-bold text-[#5a43f1] dark:text-[#a78bfa] mb-4">Contact details</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+                        <div><label for="Email" class="@labelCls">Email @Req() @Src(exam.Sources, "Email")</label><input id="Email" name="Email" type="email" value="@ef.Email" required class="@inputCls" autocomplete="email" /></div>
+                        <div><label for="Phone" class="@labelCls">Phone number @Req() @Src(exam.Sources, "Phone")</label><input id="Phone" name="Phone" type="tel" value="@ef.Phone" required class="@inputCls" placeholder="+94 77 123 4567" autocomplete="tel" /></div>
+                        <div><label for="WhatsApp" class="@labelCls">WhatsApp number @Req() @Src(exam.Sources, "WhatsApp")</label><input id="WhatsApp" name="WhatsApp" type="tel" value="@ef.WhatsApp" required class="@inputCls" placeholder="+94 77 123 4567" /></div>
+                        <div>
+                            <label for="District" class="@labelCls">District @Req() @Src(exam.Sources, "District")</label>
+                            <select id="District" name="District" required class="@inputCls">
+                                <option value="">Select district</option>
+                                @foreach (var d in ApplicationOptions.Districts) { <option selected="@(ef.District == d)">@d</option> }
+                            </select>
+                        </div>
+                        <div class="md:col-span-2"><label for="Address" class="@labelCls">Address @Req() @Src(exam.Sources, "Address")</label><input id="Address" name="Address" value="@ef.Address" required class="@inputCls" autocomplete="street-address" /></div>
+                    </div>
+                </section>
+            </fieldset>
+
+            @if (!locked)
+            {
+                <div class="px-6 sm:px-8 py-5 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
+                    <button type="submit" name="submit" value="0" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition-colors"><i data-lucide="save" class="w-4 h-4"></i>Save draft</button>
+                    <button type="submit" name="submit" value="1" data-confirm-submit class="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#5a43f1] text-white text-sm font-semibold hover:bg-[#4a35d6] shadow-sm shadow-[#5a43f1]/20 transition-colors"><i data-lucide="send" class="w-4 h-4"></i>Submit application</button>
+                </div>
+            }
+        </form>
+    }
+    else
+    {
+        var locked = uni.IsLocked;
+        var programs = Model.Options.Programs;
+        <form asp-action="SaveUniversity" method="post" class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden" novalidate>
+            <div class="px-6 sm:px-8 pt-7 pb-5 border-b border-slate-100 dark:border-slate-700">
+                <h3 class="text-lg font-bold text-slate-800 dark:text-slate-100">University Application</h3>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Apply to a university program. Fields marked <span class="text-rose-500">*</span> are required.</p>
+                @if (locked)
+                {
+                    <div class="mt-4 flex items-center gap-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 px-4 py-3 text-sm">
+                        <i data-lucide="lock" class="w-4 h-4 flex-shrink-0"></i>
+                        Submitted on @uni.SubmittedDate?.ToString("d MMM yyyy") and locked for review. Contact us if something needs changing.
+                    </div>
+                }
+                else if (uni.Sources.Count > 0)
+                {
+                    <div class="mt-4 flex items-center gap-2 rounded-xl bg-[#5a43f1]/5 dark:bg-[#a78bfa]/10 text-[#4a35d6] dark:text-[#c4b5fd] px-4 py-3 text-sm">
+                        <i data-lucide="sparkles" class="w-4 h-4 flex-shrink-0"></i>
+                        We pre-filled <strong class="mx-1">@uni.Sources.Count</strong> fields from your profile and exam application. Just complete the rest and submit.
+                    </div>
+                }
+            </div>
+
+            <fieldset @(locked ? "disabled" : "") class="px-6 sm:px-8 py-6 space-y-8">
+                <section>
+                    <h4 class="text-sm font-bold text-[#5a43f1] dark:text-[#a78bfa] mb-4">Program choice</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+                        <div>
+                            <label for="ProgramType" class="@labelCls">Program type @Req()</label>
+                            <select id="ProgramType" name="ProgramType" required class="@inputCls">
+                                <option value="">Select program type…</option>
+                                @foreach (var t in ApplicationOptions.ProgramTypes) { <option selected="@(uf.ProgramType == t)">@t</option> }
+                            </select>
+                        </div>
+                        <div>
+                            <label for="programSearch" class="@labelCls">Search program</label>
+                            <div class="relative">
+                                <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                                <input id="programSearch" type="search" class="@inputCls pl-10" placeholder="Search program name…" autocomplete="off" />
+                            </div>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label for="ProgramID" class="@labelCls">Program / course @Req()</label>
+                            <select id="ProgramID" name="ProgramID" required class="@inputCls" data-selected="@uf.ProgramID">
+                                <option value="">Select the program type first</option>
+                            </select>
+                            @if (programs.Count == 0)
+                            {
+                                <p class="mt-1 text-xs text-amber-600 dark:text-amber-400">No programs are open right now — please check back later.</p>
+                            }
+                        </div>
+                        <div>
+                            <label for="UniversityID" class="@labelCls">University preference</label>
+                            <select id="UniversityID" name="UniversityID" class="@inputCls" data-selected="@uf.UniversityID">
+                                <option value="">No preference</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="Intake" class="@labelCls">Intake @Req()</label>
+                            <select id="Intake" name="Intake" required class="@inputCls" data-selected="@uf.Intake">
+                                <option value="">Select intake</option>
+                            </select>
+                        </div>
+                    </div>
+                </section>
+
+                <section>
+                    <h4 class="text-sm font-bold text-[#5a43f1] dark:text-[#a78bfa] mb-4">Personal details</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+                        <div><label for="FullName" class="@labelCls">Full name @Req() @Src(uni.Sources, "FullName")</label><input id="FullName" name="FullName" value="@uf.FullName" required class="@inputCls" autocomplete="name" /></div>
+                        <div>
+                            <label for="UGender" class="@labelCls">Gender @Req() @Src(uni.Sources, "Gender")</label>
+                            <select id="UGender" name="Gender" required class="@inputCls">
+                                <option value="">Select</option>
+                                @foreach (var g in ApplicationOptions.Genders) { <option selected="@(uf.Gender == g)">@g</option> }
+                            </select>
+                        </div>
+                        <div><label for="UDateOfBirth" class="@labelCls">Date of birth @Req() @Src(uni.Sources, "DateOfBirth")</label><input id="UDateOfBirth" name="DateOfBirth" type="date" value="@uf.DateOfBirth?.ToString("yyyy-MM-dd")" required class="@inputCls" /></div>
+                        <div><label for="Nationality" class="@labelCls">Nationality @Src(uni.Sources, "Nationality")</label><input id="Nationality" name="Nationality" value="@uf.Nationality" class="@inputCls" placeholder="e.g. Sri Lankan" /></div>
+                        <div><label for="NicNumber" class="@labelCls">NIC number @Req() @Src(uni.Sources, "NicNumber")</label><input id="NicNumber" name="NicNumber" value="@uf.NicNumber" required class="@inputCls" placeholder="e.g. 200512345678" /></div>
+                        <div><label for="PassportNumber" class="@labelCls">Passport number @Req() @Src(uni.Sources, "PassportNumber")</label><input id="PassportNumber" name="PassportNumber" value="@uf.PassportNumber" required class="@inputCls" placeholder="e.g. N1234567" /></div>
+                        <div><label for="UEmail" class="@labelCls">Email @Req() @Src(uni.Sources, "Email")</label><input id="UEmail" name="Email" type="email" value="@uf.Email" required class="@inputCls" autocomplete="email" /></div>
+                        <div><label for="UPhone" class="@labelCls">Phone @Req() @Src(uni.Sources, "Phone")</label><input id="UPhone" name="Phone" type="tel" value="@uf.Phone" required class="@inputCls" autocomplete="tel" /></div>
+                        <div><label for="UWhatsApp" class="@labelCls">WhatsApp @Req() @Src(uni.Sources, "WhatsApp")</label><input id="UWhatsApp" name="WhatsApp" type="tel" value="@uf.WhatsApp" required class="@inputCls" /></div>
+                        <div class="md:col-span-2"><label for="UAddress" class="@labelCls">Address @Src(uni.Sources, "Address")</label><input id="UAddress" name="Address" value="@uf.Address" class="@inputCls" autocomplete="street-address" /></div>
+                    </div>
+                </section>
+
+                <section>
+                    <h4 class="text-sm font-bold text-[#5a43f1] dark:text-[#a78bfa] mb-4">Academic results</h4>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-x-5 gap-y-4">
+                        <div class="md:col-span-2"><label for="OLResults" class="@labelCls">O/L results @Req()</label><textarea id="OLResults" name="OLResults" rows="2" required class="@inputCls" placeholder="e.g. Maths A, Science A, English B…">@uf.OLResults</textarea></div>
+                        <div class="md:col-span-2"><label for="ALResults" class="@labelCls">A/L results @Req()</label><textarea id="ALResults" name="ALResults" rows="2" required class="@inputCls" placeholder="e.g. Combined Maths B, Physics C, Chemistry C">@uf.ALResults</textarea></div>
+                        <div><label for="EnglishProficiency" class="@labelCls">English proficiency</label><input id="EnglishProficiency" name="EnglishProficiency" value="@uf.EnglishProficiency" class="@inputCls" placeholder="e.g. IELTS 6.0 / School" /></div>
+                        <div><label for="PreferredYear" class="@labelCls">Preferred year</label><input id="PreferredYear" name="PreferredYear" value="@uf.PreferredYear" inputmode="numeric" maxlength="4" class="@inputCls" placeholder="e.g. 2027" /></div>
+                    </div>
+                </section>
+            </fieldset>
+
+            @if (!locked)
+            {
+                <div class="px-6 sm:px-8 py-5 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-3">
+                    <button type="submit" name="submit" value="0" class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-600 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700 transition-colors"><i data-lucide="save" class="w-4 h-4"></i>Save draft</button>
+                    <button type="submit" name="submit" value="1" data-confirm-submit class="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-[#5a43f1] text-white text-sm font-semibold hover:bg-[#4a35d6] shadow-sm shadow-[#5a43f1]/20 transition-colors"><i data-lucide="send" class="w-4 h-4"></i>Submit university application</button>
+                </div>
+            }
+        </form>
+
+        <script type="application/json" id="appOptions">@Html.Raw(System.Text.Json.JsonSerializer.Serialize(new {
+            programs = programs.Select(p => new { id = p.ProgramID, name = p.ProgramName, type = p.ProgramType, uni = p.UniversityID, uniName = p.UniversityName }),
+            intakes = Model.Options.Intakes.Select(i => new { uni = i.UniversityID, name = i.IntakeName })
+        }))</script>
+    }
+</div>
+
+@section Scripts {
+<script>
+(function () {
+    // Age from DOB (exam form)
+    var dob = document.getElementById('DateOfBirth'), out = document.getElementById('ageOut'), warn = document.getElementById('ageWarn');
+    function age() {
+        if (!dob || !out) return;
+        if (!dob.value) { out.textContent = '—'; warn.classList.add('hidden'); return; }
+        var d = new Date(dob.value + 'T00:00:00'), t = new Date(), a = t.getFullYear() - d.getFullYear();
+        if (t.getMonth() < d.getMonth() || (t.getMonth() === d.getMonth() && t.getDate() < d.getDate())) a--;
+        out.textContent = isNaN(a) ? '—' : a;
+        warn.classList.toggle('hidden', isNaN(a) || (a >= 17 && a <= 25));
+    }
+    if (dob) { dob.addEventListener('change', age); age(); }
+
+    // Submit = final: confirm first, and do the required check client-side
+    document.querySelectorAll('[data-confirm-submit]').forEach(function (b) {
+        b.addEventListener('click', function (e) {
+            var form = b.form, missing = [];
+            form.querySelectorAll('[required]').forEach(function (el) {
+                var bad = !String(el.value || '').trim();
+                el.classList.toggle('!border-rose-400', bad);
+                if (bad) missing.push(el);
+            });
+            if (missing.length) { e.preventDefault(); missing[0].focus(); missing[0].scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+            if (!confirm('Submit your application? It will be locked for review and you will not be able to change it.')) e.preventDefault();
+        });
+    });
+
+    // University form: type -> program (searchable) -> university -> intake
+    var optEl = document.getElementById('appOptions');
+    if (!optEl) return;
+    var opts = JSON.parse(optEl.textContent);
+    var typeSel = document.getElementById('ProgramType'), progSel = document.getElementById('ProgramID'),
+        uniSel = document.getElementById('UniversityID'), intakeSel = document.getElementById('Intake'),
+        search = document.getElementById('programSearch');
+
+    function fill(sel, items, placeholder, keep) {
+        var cur = keep !== undefined ? keep : sel.value;
+        sel.innerHTML = '';
+        sel.add(new Option(placeholder, ''));
+        items.forEach(function (it) { sel.add(new Option(it.text, it.value)); });
+        if (items.some(function (it) { return it.value === cur; })) sel.value = cur;
+    }
+    function selectedProgramName() {
+        var p = opts.programs.find(function (x) { return x.id === progSel.value; });
+        return p ? p.name : '';
+    }
+    function renderPrograms(keep) {
+        var t = typeSel.value, q = (search.value || '').trim().toLowerCase(), seen = {};
+        if (!t) { fill(progSel, [], 'Select the program type first', ''); progSel.disabled = true; return; }
+        progSel.disabled = false;
+        var items = opts.programs.filter(function (p) { return p.type === t && (!q || p.name.toLowerCase().indexOf(q) >= 0 || p.uniName.toLowerCase().indexOf(q) >= 0); })
+            .map(function (p) { return { value: p.id, text: p.name + ' — ' + p.uniName }; });
+        fill(progSel, items, items.length ? 'Select a program' : 'No programs match', keep);
+    }
+    function renderUniversities(keep) {
+        var name = selectedProgramName(), seen = {}, items = [];
+        opts.programs.forEach(function (p) {
+            if ((!name || p.name === name) && !seen[p.uni]) { seen[p.uni] = 1; items.push({ value: p.uni, text: p.uniName }); }
+        });
+        items.sort(function (a, b) { return a.text.localeCompare(b.text); });
+        fill(uniSel, items, 'No preference', keep);
+    }
+    function renderIntakes(keep) {
+        var u = uniSel.value, seen = {}, items = [];
+        opts.intakes.forEach(function (i) {
+            if ((!u || i.uni === u) && !seen[i.name]) { seen[i.name] = 1; items.push({ value: i.name, text: i.name }); }
+        });
+        fill(intakeSel, items, items.length ? 'Select intake' : 'No intakes announced yet', keep);
+    }
+    // When a program is chosen, its university becomes the default preference
+    progSel.addEventListener('change', function () {
+        var p = opts.programs.find(function (x) { return x.id === progSel.value; });
+        renderUniversities(p ? p.uni : '');
+        renderIntakes();
+    });
+    typeSel.addEventListener('change', function () { renderPrograms(); renderUniversities(); renderIntakes(); });
+    uniSel.addEventListener('change', function () { renderIntakes(); });
+    search.addEventListener('input', function () { renderPrograms(); });
+
+    renderPrograms(progSel.dataset.selected);
+    renderUniversities(uniSel.dataset.selected);
+    renderIntakes(intakeSel.dataset.selected);
+})();
+</script>
+}

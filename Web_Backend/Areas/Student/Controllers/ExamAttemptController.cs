@@ -276,6 +276,19 @@ namespace Web_Backend.Areas.StudentPortal.Controllers
             if (exam?.IsAssignment == true) // 0127: Try again / I'm done
                 ViewBag.AssignmentProgress = (await OnlineAssignmentRules.ProgressFor(student.StudentID, new[] { exam }, attemptRep, examRep)).GetValueOrDefault(exam.ExamID);
 
+            // Proctored exams: strikes always; once the result is released the
+            // full review too (score, each answer right/wrong, correct option).
+            if (exam?.IsAssignment != true && !attempt.IsInProgress)
+            {
+                ViewBag.Violations = await attemptRep.ListViolations(attemptId);
+                if (attempt.ResultReleasedDate.HasValue)
+                {
+                    var answers = (await attemptRep.ListAnswers(attemptId)).OrderBy(a => a.SortOrder).ToList();
+                    ViewBag.Answers = answers;
+                    ViewBag.OptionsByQuestion = await ExamAnswerOptions.ForMcq(answers, examRep);
+                }
+            }
+
             ViewBag.CurrentUser = Auth.GetUser();
             return View(attempt);
         }

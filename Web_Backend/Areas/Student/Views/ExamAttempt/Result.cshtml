@@ -7,9 +7,34 @@
     var isAssignment = ViewBag.IsAssignment as bool? ?? false;
     var kind = isAssignment ? "Assignment" : "Exam";
     ViewBag.Title = isReleased ? kind + " Result" : (isFinalized ? kind + " Submitted" : kind + " In Progress");
+
+    // Proctored exams (set by ExamAttemptController.Result): strikes always,
+    // answers + correct options once the result is released.
+    var violations = ViewBag.Violations as List<ExamAttemptViolation>;
+    var answers = ViewBag.Answers as List<ExamAttemptAnswer>;
+    var optionsByQuestion = ViewBag.OptionsByQuestion as Dictionary<string, List<ExamQuestionOption>> ?? new();
+    var strikes = violations?.Where(v => v.CountsAsStrike).OrderBy(v => v.StrikeNumber ?? 0).ToList() ?? new();
+    var hasReview = answers != null && answers.Count > 0;
+    string ViolationText(string t) => t switch
+    {
+        "TabSwitch" => "Switched to another tab or app",
+        "WindowBlur" => "Left the exam window",
+        "FullscreenExit" => "Exited full screen",
+        "CopyPaste" => "Tried to copy or paste",
+        "RightClick" => "Right-clicked on the page",
+        _ => t
+    };
 }
 
-<div class="max-w-2xl mx-auto page-enter">
+@if (hasReview)
+{
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.css" integrity="sha384-u1zONI5gPXUx0UKI62c75/zww972y0v2rSK5ZYlVdS6xEuWDeZWUI66v6t1gvlXJ" crossorigin="anonymous">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/katex.min.js" integrity="sha384-ykMNcWQhhTUb0YV9SPpPUFURHZ+tWmubkakGBP+OgNK/UXdO2gtzglWx0Rj9hnO3" crossorigin="anonymous"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.18.4/dist/contrib/mhchem.min.js" integrity="sha384-fB8BH//9nBzROkMUsu/Dr35jWHIbnKesUo9rW0hfEgw8mZGnkAyBAjKX9F98OVuo" crossorigin="anonymous"></script>
+    <script defer src="~/js/exam-math.js" asp-append-version="true"></script>
+}
+
+<div class="@(hasReview ? "max-w-3xl" : "max-w-2xl") mx-auto page-enter space-y-5 pb-16">
     <div class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 p-8 text-center">
         @if (isReleased)
         {
@@ -18,13 +43,14 @@
                 <i data-lucide="@(passed ? "check-circle" : "circle-x")" class="w-7 h-7 @(passed ? "text-emerald-600 dark:text-emerald-300" : "text-red-600 dark:text-red-300")"></i>
             </div>
             <h1 class="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">@Model.ExamTitle</h1>
-            @* Pass/Fail only -- Model.TotalMarksAwarded / Model.PassingMarks /
-               Model.PassingPercentage are never rendered anywhere on this
-               page, even though they exist on Model. The word below is the
-               ONLY verdict information shown, by design -- see plan Task 7. *@
             <p class="text-lg font-semibold @(passed ? "text-emerald-600 dark:text-emerald-300" : "text-red-600 dark:text-red-300")">
                 @(passed ? "Pass" : "Fail")
             </p>
+            @if (Model.TotalMarksAwarded.HasValue && Model.TotalMarks > 0)
+            {
+                var pct = Math.Round(Model.TotalMarksAwarded.Value / Model.TotalMarks * 100);
+                <p class="text-sm text-slate-600 dark:text-slate-300 mt-1"><b>@Model.TotalMarksAwarded.Value.ToString("0.##")</b> of @Model.TotalMarks.ToString("0.##") marks &middot; @pct%</p>
+            }
             <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">Result released @Model.ResultReleasedDate?.ToString("g")</p>
 
             <a asp-area="Student" asp-controller="Dashboard" asp-action="Index"
@@ -88,4 +114,84 @@
             </a>
         }
     </div>
+
+    @if (violations != null && isFinalized)
+    {
+        <div class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 p-6">
+            <div class="flex items-center justify-between gap-3 mb-1">
+                <h2 class="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-2"><i data-lucide="shield-alert" class="w-4 h-4 text-slate-400"></i>Exam rule warnings</h2>
+                <span class="px-2.5 py-1 rounded-full text-xs font-semibold @(strikes.Count == 0 ? "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" : strikes.Count >= 3 ? "bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300" : "bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300")">@strikes.Count of 3 strikes</span>
+            </div>
+            @if (strikes.Count == 0)
+            {
+                <p class="text-sm text-slate-500 dark:text-slate-400">No warnings — you followed all the exam rules.</p>
+            }
+            else
+            {
+                <p class="text-xs text-slate-500 dark:text-slate-400 mb-3">A strike is recorded each time an exam rule is broken. Three strikes end the exam.</p>
+                <ol class="space-y-2">
+                    @foreach (var v in strikes)
+                    {
+                        <li class="flex items-center gap-3 rounded-xl border border-red-100 dark:border-red-900/60 bg-red-50/50 dark:bg-red-950/30 px-4 py-2.5">
+                            <span class="w-7 h-7 rounded-full bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 text-xs font-bold flex items-center justify-center flex-shrink-0">@(v.StrikeNumber ?? 0)</span>
+                            <span class="text-sm text-slate-700 dark:text-slate-200">@ViolationText(v.ViolationType)</span>
+                        </li>
+                    }
+                </ol>
+            }
+        </div>
+    }
+
+    @if (hasReview)
+    {
+        var correct = answers!.Count(a => a.IsMCQ ? a.IsCorrect == true : a.MarksAwarded.HasValue && a.MarksAwarded >= a.Marks);
+        var wrong = answers!.Count(a => a.IsMCQ ? a.IsCorrect == false : a.MarksAwarded.HasValue && a.MarksAwarded < a.Marks);
+        var blank = answers!.Count(a => a.IsMCQ ? string.IsNullOrEmpty(a.SelectedOptionID) : string.IsNullOrWhiteSpace(a.WrittenAnswerText));
+        <div class="flex items-center justify-between gap-3 flex-wrap pt-2">
+            <h2 class="text-lg font-bold text-slate-800 dark:text-slate-100">Your answers</h2>
+            <div class="flex items-center gap-2 flex-wrap text-xs font-semibold">
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"><i data-lucide="check-circle" class="w-3.5 h-3.5"></i>@correct correct</span>
+                <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300"><i data-lucide="circle-x" class="w-3.5 h-3.5"></i>@wrong incorrect</span>
+                @if (blank > 0)
+                {
+                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"><i data-lucide="minus-circle" class="w-3.5 h-3.5"></i>@blank not answered</span>
+                }
+            </div>
+        </div>
+
+        @for (var i = 0; i < answers!.Count; i++)
+        {
+            var ans = answers[i];
+            var full = ans.MarksAwarded.HasValue && ans.MarksAwarded >= ans.Marks;
+            var none = !ans.MarksAwarded.HasValue || ans.MarksAwarded == 0;
+            var cardBorder = full ? "border-emerald-200 dark:border-emerald-900/70" : none ? "border-red-200 dark:border-red-900/70" : "border-amber-200 dark:border-amber-900/70";
+            <div class="bg-white dark:bg-slate-900/60 rounded-[20px] shadow-sm border @cardBorder p-6">
+                <div class="flex items-center justify-between gap-2 mb-3">
+                    <span class="text-xs font-semibold text-slate-500 dark:text-slate-400">Question @(i + 1) of @answers.Count</span>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-semibold @(full ? "bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300" : none ? "bg-red-50 dark:bg-red-950 text-red-700 dark:text-red-300" : "bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300")">
+                        @((ans.MarksAwarded ?? 0).ToString("0.##")) / @ans.Marks.ToString("0.##") marks
+                    </span>
+                </div>
+                <div class="katex-render text-sm font-medium leading-relaxed text-slate-800 dark:text-slate-100 mb-4" data-latex="@ans.QuestionTextLatex">@ans.QuestionTextLatex</div>
+                @if (!string.IsNullOrEmpty(ans.ImageURL))
+                {
+                    <img src="@ans.ImageURL" alt="Question @(i + 1) figure" loading="lazy" decoding="async" class="block max-w-full sm:max-w-md h-auto mx-auto mb-4 rounded-xl border border-slate-100 dark:border-slate-700 bg-white p-2" />
+                }
+                @if (ans.IsMCQ)
+                {
+                    <div class="-ml-10">
+                        <partial name="~/Views/Shared/_McqAnswerReview.cshtml" model="ans"
+                                 view-data='new ViewDataDictionary(ViewData) { ["Options"] = optionsByQuestion.GetValueOrDefault(ans.QuestionID), ["AnswerLabel"] = "Your answer" }' />
+                    </div>
+                }
+                else
+                {
+                    <div class="rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 px-4 py-3">
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mb-1">Your answer (marked by your lecturer)</p>
+                        <p class="text-sm text-slate-800 dark:text-slate-100 whitespace-pre-line">@(string.IsNullOrWhiteSpace(ans.WrittenAnswerText) ? "No answer" : ans.WrittenAnswerText)</p>
+                    </div>
+                }
+            </div>
+        }
+    }
 </div>

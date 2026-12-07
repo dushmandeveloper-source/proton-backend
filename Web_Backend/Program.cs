@@ -7,6 +7,10 @@ using Web_Backend.Classes;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Application-form PDFs (Classes/ApplicationPdf.cs). Community licence: free below the
+// QuestPDF revenue threshold -- see https://www.questpdf.com/license/.
+QuestPDF.Settings.License = QuestPDF.Infrastructure.LicenseType.Community;
+
 SettingHelper.Initialize(builder.Configuration);
 
 builder.Services.AddControllersWithViews(options =>
@@ -165,6 +169,7 @@ builder.Services.AddTransient<IBatchModuleData, BatchModuleData>();
 builder.Services.AddTransient<Web_Backend.Classes.IAudienceData, Web_Backend.Classes.AudienceData>();
 builder.Services.AddTransient<IDocumentTypeData, DocumentTypeData>();
 builder.Services.AddTransient<IDocumentRequestData, DocumentRequestData>();
+builder.Services.AddTransient<IStudentApplicationData, StudentApplicationData>();
 builder.Services.AddTransient<ICourseVideoData, CourseVideoData>();
 builder.Services.AddTransient<IDocumentData, DocumentData>();
 builder.Services.AddSingleton<IImageUploader, ImageUploader>();
