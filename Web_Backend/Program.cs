@@ -273,6 +273,9 @@ if (uploadPaths.IsCustom)
 app.UseRouting();
 app.UseCors(PublicSiteCors);
 
+// Site-wide login block, switched in appsettings (Classes/LoginLock.cs).
+app.Use((ctx, next) => LoginLock.InvokeAsync(ctx, () => next()));
+
 // Public API response cache (see Classes/PublicApiCache.cs). After UseCors so
 // cached hits still get the CORS headers the public site needs.
 var publicApiCache = app.Services.GetRequiredService<PublicApiCache>();
