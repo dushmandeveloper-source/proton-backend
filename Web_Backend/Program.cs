@@ -172,6 +172,8 @@ builder.Services.AddTransient<IDocumentRequestData, DocumentRequestData>();
 builder.Services.AddTransient<IStudentApplicationData, StudentApplicationData>();
 builder.Services.AddTransient<ICourseVideoData, CourseVideoData>();
 builder.Services.AddTransient<IDocumentData, DocumentData>();
+builder.Services.AddTransient<IUserAccessData, UserAccessData>();
+builder.Services.AddScoped<CourseScope>();
 builder.Services.AddSingleton<IImageUploader, ImageUploader>();
 builder.Services.AddSingleton<IDocumentStorage, DocumentStorage>();
 builder.Services.AddTransient<INotificationData, NotificationData>();

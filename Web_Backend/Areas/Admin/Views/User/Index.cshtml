@@ -490,6 +490,44 @@
                                 </div>
                             }
 
+                            @if (isEdit && !isEditingStudent && (ViewBag.CanManageAccess as bool? ?? false))
+                            {
+                                var access = ViewBag.UserAccess as Web_Backend.Areas.Admin.Models.UserAccessProfile ?? new();
+                                var allCourses = ViewBag.AllCourses as List<Web_Backend.Areas.Admin.Models.Course> ?? new();
+                                var chosen = access.CourseIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+                                <div class="space-y-2 rounded-xl border border-slate-200 dark:border-slate-600 p-4" id="course-restrict-block">
+                                    <label class="flex items-center gap-2 text-sm font-medium text-slate-700 dark:text-slate-200 cursor-pointer">
+                                        <input type="checkbox" name="RestrictToCourses" value="true" checked="@access.RestrictToCourses"
+                                               class="rounded border-slate-300 dark:border-slate-600 text-[#7c3aed] focus:ring-[#7c3aed]" id="restrict-courses-toggle" />
+                                        Restrict this user to specific courses
+                                    </label>
+                                    <p class="text-xs text-slate-500 dark:text-slate-400">
+                                        When on, this user only sees the courses, batches, students, exams and payments for the courses you tick below. Master Admin always has full access.
+                                    </p>
+                                    <div id="course-restrict-list" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2" hidden="@(!access.RestrictToCourses)">
+                                        @if (allCourses.Count == 0)
+                                        {
+                                            <p class="text-xs text-amber-600 dark:text-amber-400">No active courses to assign.</p>
+                                        }
+                                        @foreach (var c in allCourses)
+                                        {
+                                            <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer rounded-lg border border-slate-100 dark:border-slate-700 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800">
+                                                <input type="checkbox" name="CourseIds" value="@c.CourseID" checked="@chosen.Contains(c.CourseID)"
+                                                       class="rounded border-slate-300 dark:border-slate-600 text-[#7c3aed] focus:ring-[#7c3aed]" />
+                                                <span class="truncate">@c.CourseTitle</span>
+                                            </label>
+                                        }
+                                    </div>
+                                </div>
+                                <script>
+                                    (function () {
+                                        var t = document.getElementById('restrict-courses-toggle'),
+                                            l = document.getElementById('course-restrict-list');
+                                        if (t && l) t.addEventListener('change', function () { l.hidden = !t.checked; });
+                                    })();
+                                </script>
+                            }
+
                             @if (isEdit)
                             {
                                 <label class="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer">

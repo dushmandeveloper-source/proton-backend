@@ -18,10 +18,15 @@ namespace Web_Backend.Controllers
             this.messaging = messaging;
         }
 
+        // Default authorization for the messaging pages: logged in. The Admin
+        // portal overrides this to also require the Messages permission; the
+        // Lecturer/Agent portals keep the default (unchanged behaviour).
+        protected virtual void AuthorizeMessaging() => Auth.CheckUser();
+
         [HttpGet]
         public async Task<IActionResult> Index(string? c = null, string? to = null)
         {
-            Auth.CheckUser();
+            AuthorizeMessaging();
             ViewBag.CurrentUser = Auth.GetUser();
             var me = await messaging.Me();
             if (me == null) return RedirectToAction("Index", "Dashboard");

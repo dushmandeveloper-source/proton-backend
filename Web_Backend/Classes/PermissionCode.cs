@@ -24,9 +24,13 @@ namespace Web_Backend.Classes
         public const string DocumentRequests = "DocumentRequests";
         public const string Finance = "Finance";
         public const string SiteContent = "SiteContent";
+        public const string Dashboard = "Dashboard";
+        public const string Messages = "Messages";
 
         public static readonly (string Code, string Label)[] All =
         {
+            (Dashboard, "Dashboard"),
+            (Messages, "Messages"),
             (Universities, "Universities"),
             (Students, "Students"),
             (UserManagement, "User Management"),

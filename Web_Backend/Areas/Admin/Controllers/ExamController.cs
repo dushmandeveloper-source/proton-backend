@@ -21,11 +21,14 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly ICourseData courseRep;
         private readonly IImageUploader uploader;
 
-        public ExamController(IExamData rep, ICourseData courseRep, IImageUploader uploader)
+        private readonly CourseScope courseScope;
+
+        public ExamController(IExamData rep, ICourseData courseRep, IImageUploader uploader, CourseScope courseScope)
         {
             this.rep = rep;
             this.courseRep = courseRep;
             this.uploader = uploader;
+            this.courseScope = courseScope;
         }
 
         public async Task<IActionResult> Index(string KeyW = "", string CourseID = "", bool showInactive = false)
@@ -35,7 +38,9 @@ namespace Web_Backend.Areas.Admin.Controllers
             ViewBag.KeyW = KeyW;
             ViewBag.CourseID = CourseID;
             ViewBag.ShowInactive = showInactive;
-            ViewBag.Courses = await courseRep.GetList(new CourseSearchView { IsActive = "A" });
+            var scope = await courseScope.ResolveAsync();
+            var allCourses = await courseRep.GetList(new CourseSearchView { IsActive = "A" });
+            ViewBag.Courses = scope.Restricted ? allCourses.Where(c => scope.AllowsCourse(c.CourseID)).ToList() : allCourses;
 
             var list = await rep.GetList(new ExamSearchView
             {
@@ -44,7 +49,10 @@ namespace Web_Backend.Areas.Admin.Controllers
                 IsActive = showInactive ? "" : "A"
             });
             // Online assignments are managed from Classroom, not here.
-            return View(list.Where(x => !x.IsAssignment).ToList());
+            list = list.Where(x => !x.IsAssignment).ToList();
+            // Course-restricted staff see only exams of their courses (0136).
+            list = scope.FilterByCourse(list, e => e.CourseID);
+            return View(list);
         }
 
         [HttpGet]
@@ -67,6 +75,7 @@ namespace Web_Backend.Areas.Admin.Controllers
                 TempData["ErrorMessage"] = "Exam not found.";
                 return RedirectToAction("Index");
             }
+            (await courseScope.ResolveAsync()).EnsureCourse(exam.CourseID);
 
             return View(await BuildDetail(exam, tab));
         }

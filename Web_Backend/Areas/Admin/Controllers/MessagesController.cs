@@ -18,6 +18,9 @@ namespace Web_Backend.Areas.Admin.Controllers
             this.messagingRep = messagingRep;
         }
 
+        // Admin-portal messaging requires the Messages permission (0136).
+        protected override void AuthorizeMessaging() => Auth.CheckPermission(PermissionCode.Messages, 'V');
+
         [HttpGet]
         public async Task<IActionResult> Handlers()
         {

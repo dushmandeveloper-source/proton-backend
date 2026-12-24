@@ -22,12 +22,35 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly IStudentData studentRep;
         private readonly IExamData examRep;
 
-        public ExamGradingController(IExamAttemptData attemptRep, IEmailSender emailSender, IStudentData studentRep, IExamData examRep)
+        private readonly CourseScope courseScope;
+
+        public ExamGradingController(IExamAttemptData attemptRep, IEmailSender emailSender, IStudentData studentRep, IExamData examRep, CourseScope courseScope)
         {
             this.examRep = examRep;
             this.attemptRep = attemptRep;
             this.emailSender = emailSender;
             this.studentRep = studentRep;
+            this.courseScope = courseScope;
+        }
+
+        // Exam id -> course id, for course-restricted staff (0136).
+        private async Task<HashSet<string>?> AllowedExamIdsAsync()
+        {
+            var scope = await courseScope.ResolveAsync();
+            if (!scope.Restricted) return null;
+            return (await examRep.GetList(new ExamSearchView()))
+                .Where(e => scope.AllowsCourse(e.CourseID))
+                .Select(e => e.ExamID)
+                .ToHashSet();
+        }
+
+        private async Task EnsureAttemptAllowedAsync(string attemptId)
+        {
+            var allowed = await AllowedExamIdsAsync();
+            if (allowed == null) return;
+            var attempt = await attemptRep.Get(attemptId);
+            if (attempt == null || !allowed.Contains(attempt.ExamID))
+                throw new PermissionDeniedException("This attempt is outside your assigned courses.");
         }
 
         // Combined "Exam Grading + Review" screen -- one page, two client-
@@ -51,6 +74,14 @@ namespace Web_Backend.Areas.Admin.Controllers
             review.AddRange((await attemptRep.ListTeacherReviewQueue())
                 .Where(a => !assignmentIds.Contains(a.ExamID) && !inReview.Contains(a.AttemptID)));
 
+            // Course-restricted staff see only attempts for their courses' exams (0136).
+            var allowedExams = await AllowedExamIdsAsync();
+            if (allowedExams != null)
+            {
+                grading = grading.Where(a => allowedExams.Contains(a.ExamID)).ToList();
+                review = review.Where(a => allowedExams.Contains(a.ExamID)).ToList();
+            }
+
             var services = HttpContext.RequestServices;
             var batches = (await services.GetRequiredService<ICourseScheduleData>().GetList(new CourseScheduleSearchView { IsActive = "A" }))
                 .Select(b => (b.ScheduleID, Name: string.IsNullOrEmpty(b.CourseTitle) ? b.ScheduleName : $"{b.CourseTitle} — {b.ScheduleName}"))
@@ -73,6 +104,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Grade(string attemptId)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'V');
+            await EnsureAttemptAllowedAsync(attemptId);
             var attempt = await attemptRep.Get(attemptId);
             if (attempt == null)
                 return RedirectToAction("Index");
@@ -95,6 +127,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SaveGrade(string attemptId, string questionId, decimal marksAwarded)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            await EnsureAttemptAllowedAsync(attemptId);
             try
             {
                 await attemptRep.GradeWritten(attemptId, questionId, marksAwarded);
@@ -114,6 +147,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> FinishGrading(string attemptId)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            await EnsureAttemptAllowedAsync(attemptId);
             try
             {
                 await attemptRep.FinishGrading(attemptId, Auth.GetUserId());
@@ -145,9 +179,11 @@ namespace Web_Backend.Areas.Admin.Controllers
 
             int released = 0, emailFails = 0;
             var failures = new List<string>();
+            var exAllowed = await AllowedExamIdsAsync(); // null = unrestricted
             foreach (var id in attemptIds)
             {
                 var attempt = await attemptRep.Get(id);
+                if (exAllowed != null && (attempt == null || !exAllowed.Contains(attempt.ExamID))) { failures.Add($"{id} (outside your courses)"); continue; }
                 if (attempt == null) { failures.Add($"{id} (not found)"); continue; }
                 try
                 {
@@ -211,6 +247,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             [FromServices] Microsoft.AspNetCore.SignalR.IHubContext<Web_Backend.Hubs.ExamWatchHub> watchHub)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            await EnsureAttemptAllowedAsync(attemptId);
             var attempt = await attemptRep.Get(attemptId);
             if (attempt == null)
                 TempData["ErrorMessage"] = "Attempt not found.";
@@ -242,6 +279,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> AdminApprove(string attemptId)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            await EnsureAttemptAllowedAsync(attemptId);
             var user = Auth.GetUser();
             try
             {
@@ -274,6 +312,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> AdminReject(string attemptId, string remark)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            await EnsureAttemptAllowedAsync(attemptId);
             var user = Auth.GetUser();
 
             if (string.IsNullOrWhiteSpace(remark))

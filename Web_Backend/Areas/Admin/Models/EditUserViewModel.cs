@@ -21,5 +21,9 @@ namespace Web_Backend.Areas.Admin.Models
         public bool IsActive { get; set; } = true;
 
         public List<PermissionGridViewModel> PermissionOverrides { get; set; } = new();
+
+        // Course scoping (0136) — only a Master Admin may change these.
+        public bool RestrictToCourses { get; set; }
+        public List<string> CourseIds { get; set; } = new();
     }
 }

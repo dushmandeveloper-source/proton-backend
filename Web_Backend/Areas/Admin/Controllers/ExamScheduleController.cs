@@ -18,15 +18,27 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly IHolidayEventData holidayRep;
         private readonly ICourseScheduleData courseScheduleRep;
         private readonly IAudienceData audienceRep;
+        private readonly CourseScope courseScope;
 
-        public ExamScheduleController(IExamScheduleData rep, IExamData examRep, IUserData userRep, IHolidayEventData holidayRep, ICourseScheduleData courseScheduleRep, IAudienceData audienceRep)
+        public ExamScheduleController(IExamScheduleData rep, IExamData examRep, IUserData userRep, IHolidayEventData holidayRep, ICourseScheduleData courseScheduleRep, IAudienceData audienceRep, CourseScope courseScope)
         {
+            this.courseScope = courseScope;
             this.audienceRep = audienceRep;
             this.rep = rep;
             this.examRep = examRep;
             this.userRep = userRep;
             this.holidayRep = holidayRep;
             this.courseScheduleRep = courseScheduleRep;
+        }
+
+        // Deny a restricted user acting on an exam sitting outside their courses (0136).
+        private async Task EnsureExamAllowedAsync(string examId)
+        {
+            var scope = await courseScope.ResolveAsync();
+            if (!scope.Restricted) return;
+            var exam = (await examRep.GetList(new ExamSearchView())).FirstOrDefault(e => e.ExamID == examId);
+            if (exam == null || !scope.AllowsCourse(exam.CourseID))
+                throw new PermissionDeniedException("This exam sitting is outside your assigned courses.");
         }
 
         public async Task<IActionResult> Index(string KeyW = "", string ExamID = "", bool showInactive = false)
@@ -36,7 +48,15 @@ namespace Web_Backend.Areas.Admin.Controllers
             ViewBag.KeyW = KeyW;
             ViewBag.ExamID = ExamID;
             ViewBag.ShowInactive = showInactive;
-            ViewBag.Exams = (await examRep.GetList(new ExamSearchView { IsActive = "A" })).Where(x => !x.IsAssignment).ToList();
+            // Exam id -> allowed, for course-restricted staff (0136).
+            var scope = await courseScope.ResolveAsync();
+            var allExams = await examRep.GetList(new ExamSearchView());
+            var allowedExamIds = scope.Restricted
+                ? allExams.Where(e => scope.AllowsCourse(e.CourseID)).Select(e => e.ExamID).ToHashSet()
+                : null;
+
+            ViewBag.Exams = (await examRep.GetList(new ExamSearchView { IsActive = "A" }))
+                .Where(x => !x.IsAssignment && (allowedExamIds == null || allowedExamIds.Contains(x.ExamID))).ToList();
             ViewBag.Instructors = await userRep.GetInstructors();
             // Batches (edu.CourseSchedule rows) an exam sitting can optionally
             // be linked to — e.g. a CSCA exam tied to a specific course intake.
@@ -59,6 +79,8 @@ namespace Web_Backend.Areas.Admin.Controllers
                 ExamID = ExamID,
                 IsActive = showInactive ? "" : "A"
             });
+            // Course-restricted staff see only sittings of their courses' exams (0136).
+            if (allowedExamIds != null) list = list.Where(s => allowedExamIds.Contains(s.ExamID)).ToList();
             foreach (var s in list)
                 s.SelectedStudents = await rep.ListStudents(s.ScheduleID);
 
@@ -93,6 +115,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             Auth.CheckPermission(PermissionCode.Exams, 'V');
             var schedule = await rep.Get(id);
             if (schedule == null) return NotFound();
+            await EnsureExamAllowedAsync(schedule.ExamID);
             schedule.SelectedStudents = await rep.ListStudents(id);
 
             return View(schedule);
@@ -103,6 +126,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         {
             var isNew = string.IsNullOrEmpty(form.ScheduleID);
             Auth.CheckPermission(PermissionCode.Exams, isNew ? 'A' : 'E');
+            if (!string.IsNullOrWhiteSpace(form.ExamID)) await EnsureExamAllowedAsync(form.ExamID);
 
             if (string.IsNullOrWhiteSpace(form.ExamID))
             {
@@ -177,6 +201,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Deactivate(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'D');
+            { var _sch = await rep.Get(id); if (_sch != null) await EnsureExamAllowedAsync(_sch.ExamID); }
             try
             {
                 await rep.Deactivate(id);
@@ -193,6 +218,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeletePermanently(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'D');
+            { var _sch = await rep.Get(id); if (_sch != null) await EnsureExamAllowedAsync(_sch.ExamID); }
             try
             {
                 await rep.DeletePermanently(id);
@@ -209,6 +235,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Activate(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            { var _sch = await rep.Get(id); if (_sch != null) await EnsureExamAllowedAsync(_sch.ExamID); }
             try
             {
                 var schedule = await rep.Get(id);

@@ -19,13 +19,16 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly ICourseScheduleNoteData noteRep;
         private readonly IHolidayEventData holidayRep;
 
-        public CourseScheduleController(ICourseScheduleData rep, ICourseData courseRep, IUserData userRep, ICourseScheduleNoteData noteRep, IHolidayEventData holidayRep)
+        private readonly CourseScope courseScope;
+
+        public CourseScheduleController(ICourseScheduleData rep, ICourseData courseRep, IUserData userRep, ICourseScheduleNoteData noteRep, IHolidayEventData holidayRep, CourseScope courseScope)
         {
             this.rep = rep;
             this.courseRep = courseRep;
             this.userRep = userRep;
             this.noteRep = noteRep;
             this.holidayRep = holidayRep;
+            this.courseScope = courseScope;
         }
 
         public async Task<IActionResult> Index(string KeyW = "", string CourseID = "", bool showInactive = false)
@@ -47,6 +50,13 @@ namespace Web_Backend.Areas.Admin.Controllers
                 CourseID = CourseID,
                 IsActive = showInactive ? "" : "A"
             });
+
+            // Course-restricted staff see only batches of their courses (0136).
+            var scope = await courseScope.ResolveAsync();
+            list = scope.Restricted ? list.Where(b => scope.AllowsBatch(b.ScheduleID, b.CourseID)).ToList() : list;
+            ViewBag.Courses = scope.Restricted
+                ? ((List<Course>)ViewBag.Courses).Where(c => scope.AllowsCourse(c.CourseID)).ToList()
+                : ViewBag.Courses;
 
             // Same "load everything once, navigate client-side" approach as
             // the schedule list above — a wide static window (today ± 2
@@ -89,6 +99,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'V');
             var schedule = await rep.Get(id);
             if (schedule == null) return NotFound();
+            (await courseScope.ResolveAsync()).EnsureCourse(schedule.CourseID);
 
             var today = DateTime.Today;
             ViewBag.Notes = await noteRep.GetByDateRange(today.AddYears(-10), today.AddYears(10), id);

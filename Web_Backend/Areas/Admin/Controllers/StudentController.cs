@@ -39,13 +39,37 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly ILogger<StudentController> logger;
         private readonly NotificationService notifier;
         private readonly IRegistrationOptionData optionRep;
+        private readonly CourseScope courseScope;
+        // Student ids a restricted user may see (have a registration in an
+        // allowed course). null = unrestricted. Built once per request.
+        private HashSet<string>? _allowedStudentIds;
+
+        private async Task<HashSet<string>?> AllowedStudentIdsAsync()
+        {
+            var scope = await courseScope.ResolveAsync();
+            if (!scope.Restricted) return null;
+            if (_allowedStudentIds != null) return _allowedStudentIds;
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var courseId in scope.CourseIds)
+                foreach (var reg in await registrationRep.GetList(new CourseRegistrationSearchView { CourseID = courseId, IsActive = "" }))
+                    ids.Add(reg.StudentID);
+            return _allowedStudentIds = ids;
+        }
+
+        private async Task EnsureStudentAllowedAsync(string studentId)
+        {
+            var allowed = await AllowedStudentIdsAsync();
+            if (allowed != null && !allowed.Contains(studentId))
+                throw new PermissionDeniedException("This student is outside your assigned courses.");
+        }
 
         public StudentController(
             IStudentData rep, IUserData userRep, IUserAuthData authRep, IUserTypeData userTypeRep, IImageUploader uploader,
             ICourseRegistrationData registrationRep, ICourseData courseRep, ICourseScheduleData scheduleRep, IEmailSender emailSender, IConfiguration configuration,
             IServiceScopeFactory scopeFactory, ILogger<StudentController> logger, NotificationService notifier,
-            IRegistrationOptionData optionRep)
+            IRegistrationOptionData optionRep, CourseScope courseScope)
         {
+            this.courseScope = courseScope;
             this.optionRep = optionRep;
             this.rep = rep;
             this.userRep = userRep;
@@ -143,6 +167,10 @@ namespace Web_Backend.Areas.Admin.Controllers
             var summaries = await registrationRep.GetSummaryByStudent();
             var summaryByStudent = summaries.ToDictionary(s => s.StudentID);
 
+            // Course-restricted staff see only students enrolled in their courses (0136).
+            var allowedStudents = await AllowedStudentIdsAsync();
+            if (allowedStudents != null) list = list.Where(s => allowedStudents.Contains(s.StudentID)).ToList();
+
             var rows = list.Select(s => new StudentIndexRowViewModel
             {
                 Student = s,
@@ -179,6 +207,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Edit(string id)
         {
             Auth.CheckPermission(PermissionCode.Students, 'V');
+            await EnsureStudentAllowedAsync(id);
             ViewBag.CurrentUser = Auth.GetUser();
             await PopulateCourseList();
 
@@ -199,6 +228,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Details(string id)
         {
             Auth.CheckPermission(PermissionCode.Students, 'V');
+            await EnsureStudentAllowedAsync(id);
             ViewBag.CurrentUser = Auth.GetUser();
 
             var student = await rep.Get(id);

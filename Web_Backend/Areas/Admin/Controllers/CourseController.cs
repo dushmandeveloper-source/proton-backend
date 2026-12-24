@@ -23,8 +23,9 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly IUserData userRep;
         private readonly IImageUploader uploader;
         private readonly IHolidayEventData holidayRep;
+        private readonly CourseScope courseScope;
 
-        public CourseController(ICourseData rep, ICourseCategoryData categoryRep, ICourseScheduleData scheduleRep, IUserData userRep, IImageUploader uploader, IHolidayEventData holidayRep)
+        public CourseController(ICourseData rep, ICourseCategoryData categoryRep, ICourseScheduleData scheduleRep, IUserData userRep, IImageUploader uploader, IHolidayEventData holidayRep, CourseScope courseScope)
         {
             this.rep = rep;
             this.categoryRep = categoryRep;
@@ -32,6 +33,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             this.userRep = userRep;
             this.uploader = uploader;
             this.holidayRep = holidayRep;
+            this.courseScope = courseScope;
         }
 
         public async Task<IActionResult> Index(string KeyW = "", string CourseType = "", bool showInactive = false, string tab = "courses")
@@ -54,6 +56,10 @@ namespace Web_Backend.Areas.Admin.Controllers
                 Categories = await categoryRep.GetList(new CourseCategorySearchView { IsActive = "" }),
                 Locations = await rep.GetLocations()
             };
+
+            // Course-restricted staff see only their assigned courses (0136).
+            var scope = await courseScope.ResolveAsync();
+            model.Courses = scope.FilterByCourse(model.Courses, c => c.CourseID);
 
             // Only worth the per-course round trip when the delete button is
             // actually rendered — the counts exist solely to fill its dialog.
@@ -84,6 +90,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Edit(string id, string tab = "details")
         {
             Auth.CheckPermission(PermissionCode.Courses, 'V');
+            (await courseScope.ResolveAsync()).EnsureCourse(id);
             ViewBag.CurrentUser = Auth.GetUser();
 
             var course = await rep.Get(id);
@@ -103,6 +110,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Details(string id)
         {
             Auth.CheckPermission(PermissionCode.Courses, 'V');
+            (await courseScope.ResolveAsync()).EnsureCourse(id);
             ViewBag.CurrentUser = Auth.GetUser();
 
             var course = await rep.Get(id);
@@ -133,6 +141,7 @@ namespace Web_Backend.Areas.Admin.Controllers
 
             var isNew = string.IsNullOrEmpty(form.CourseID);
             Auth.CheckPermission(PermissionCode.Courses, isNew ? 'A' : 'E');
+            if (!isNew) (await courseScope.ResolveAsync()).EnsureCourse(form.CourseID);
             Course target;
 
             if (isNew)
@@ -238,6 +247,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Deactivate(string id)
         {
             Auth.CheckPermission(PermissionCode.Courses, 'D');
+            (await courseScope.ResolveAsync()).EnsureCourse(id);
             try
             {
                 await rep.Deactivate(id);
@@ -254,6 +264,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Activate(string id)
         {
             Auth.CheckPermission(PermissionCode.Courses, 'E');
+            (await courseScope.ResolveAsync()).EnsureCourse(id);
             try
             {
                 var course = await rep.Get(id);
@@ -277,6 +288,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeletePermanently(string id)
         {
             Auth.CheckPermission(PermissionCode.Courses, 'D');
+            (await courseScope.ResolveAsync()).EnsureCourse(id);
             try
             {
                 await rep.DeletePermanently(id);

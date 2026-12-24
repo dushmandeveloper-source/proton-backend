@@ -1,0 +1,101 @@
+@model Web_Backend.Areas.Admin.Controllers.BatchAccessViewModel
+@{
+    ViewData["Title"] = "Course & Batch Access";
+    string BatchLabel(Web_Backend.Areas.Admin.Models.CourseSchedule b) =>
+        string.IsNullOrEmpty(b.CourseTitle) ? b.ScheduleName : $"{b.CourseTitle} — {b.ScheduleName}";
+}
+
+<div class="max-w-5xl mx-auto page-enter space-y-6">
+    <div>
+        <h1 class="text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight">Course &amp; Batch Access</h1>
+        <p class="text-sm text-slate-500 dark:text-slate-400 mt-1">
+            Assign staff to a batch. A user assigned here can see that batch and its course information, in addition to any courses set on their profile. Master Admin always has full access.
+        </p>
+    </div>
+
+    @if (TempData["SuccessMessage"] != null)
+    {
+        <div class="rounded-xl border border-emerald-100 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-4 text-sm text-emerald-700 dark:text-emerald-300">@TempData["SuccessMessage"]</div>
+    }
+    @if (TempData["ErrorMessage"] != null)
+    {
+        <div class="rounded-xl border border-red-100 dark:border-red-900 bg-red-50 dark:bg-red-950 p-4 text-sm text-red-700 dark:text-red-300">@TempData["ErrorMessage"]</div>
+    }
+
+    @if (!Model.Batches.Any())
+    {
+        <div class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 p-10 text-center">
+            <p class="text-sm text-slate-400 dark:text-slate-500">No active batches yet. Create a batch under Course Schedules first.</p>
+        </div>
+    }
+    else
+    {
+        <form method="get" asp-action="Index" class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 p-5">
+            <label class="text-sm font-medium text-slate-700 dark:text-slate-300">Batch</label>
+            <div class="mt-2 flex gap-3 flex-wrap">
+                <select name="scheduleId" onchange="this.form.submit()"
+                        class="flex-1 min-w-[16rem] rounded-xl border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 px-4 py-2.5 text-sm outline-none focus:border-[#7c3aed] focus:ring-1 focus:ring-[#7c3aed]">
+                    @foreach (var b in Model.Batches)
+                    {
+                        <option value="@b.ScheduleID" selected="@(b.ScheduleID == Model.SelectedScheduleId)">@BatchLabel(b)</option>
+                    }
+                </select>
+            </div>
+        </form>
+
+        <form method="post" asp-action="Save" class="bg-white dark:bg-slate-900/60 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="scheduleId" value="@Model.SelectedScheduleId" />
+            <div class="px-6 py-5 border-b border-slate-100 dark:border-slate-700 flex items-center justify-between gap-3">
+                <div>
+                    <p class="font-semibold text-slate-800 dark:text-slate-100">Staff assigned to this batch</p>
+                    <p class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">Tick the staff who should have access. @Model.AssignedUserIds.Count currently assigned.</p>
+                </div>
+                <label class="inline-flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400 cursor-pointer select-none">
+                    <input type="checkbox" id="selectAllStaff" class="w-4 h-4 rounded border-slate-300 text-[#7c3aed] focus:ring-[#7c3aed]/40" />
+                    Select all
+                </label>
+            </div>
+
+            @if (!Model.Staff.Any())
+            {
+                <div class="p-10 text-center"><p class="text-sm text-slate-400 dark:text-slate-500">No staff users to assign.</p></div>
+            }
+            else
+            {
+                <div class="p-5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    @foreach (var u in Model.Staff)
+                    {
+                        <label class="flex items-center gap-3 rounded-xl border border-slate-100 dark:border-slate-700 px-4 py-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60">
+                            <input type="checkbox" name="userIds" value="@u.UserID" checked="@Model.AssignedUserIds.Contains(u.UserID)"
+                                   class="staff-cb w-4 h-4 rounded border-slate-300 text-[#7c3aed] focus:ring-[#7c3aed]/40" />
+                            <span class="min-w-0">
+                                <span class="block text-sm font-medium text-slate-800 dark:text-slate-100 truncate">@u.FullName</span>
+                                <span class="block text-xs text-slate-400 dark:text-slate-500 truncate">@u.Email · @u.UserTypeName</span>
+                            </span>
+                        </label>
+                    }
+                </div>
+                <div class="px-6 py-4 bg-slate-50/70 dark:bg-slate-800/40 border-t border-slate-100 dark:border-slate-700 flex justify-end">
+                    <button type="submit" class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl font-medium text-sm bg-[#7c3aed] text-white hover:bg-[#6d28d9] shadow-sm transition-all">
+                        <i data-lucide="save" class="w-4 h-4"></i> Save assignments
+                    </button>
+                </div>
+            }
+        </form>
+    }
+</div>
+
+@section Scripts {
+<script>
+    (function () {
+        var all = document.getElementById('selectAllStaff');
+        if (!all) return;
+        var boxes = Array.prototype.slice.call(document.querySelectorAll('.staff-cb'));
+        function sync() { all.checked = boxes.length > 0 && boxes.every(function (b) { return b.checked; }); }
+        all.addEventListener('change', function () { boxes.forEach(function (b) { b.checked = all.checked; }); });
+        boxes.forEach(function (b) { b.addEventListener('change', sync); });
+        sync();
+    })();
+</script>
+}

@@ -4,6 +4,8 @@
     string activeController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
     string? successMsg = TempData["SuccessMessage"] as string;
     string? errorMsg = TempData["ErrorMessage"] as string;
+    var canViewDashboard = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Dashboard, 'V');
+    var canViewMessages = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Messages, 'V');
     var canViewUniversities = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Universities, 'V');
     var canViewStudents = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Students, 'V');
     var canViewCourses = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Courses, 'V');
@@ -14,6 +16,7 @@
     var canViewSiteContent = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.SiteContent, 'V');
     var canViewEmailTemplates = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.EmailTemplates, 'V');
     var canViewUserManagement = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.UserManagement, 'V');
+    var isMasterAdminUser = Web_Backend.Classes.Auth.GetUser()?.Role == Web_Backend.Classes.Auth.MasterAdminRoleId;
     var canViewAgents = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.Agents, 'V');
     var canAddUser = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.UserManagement, 'A');
     var canViewLectureNotes = Web_Backend.Classes.Auth.HasPermission(Web_Backend.Classes.PermissionCode.LectureNotes, 'V');
@@ -124,17 +127,23 @@ else
             </div>
 
             <nav class="flex-1 min-h-0 overflow-y-auto custom-scrollbar space-y-1 -mr-1 pr-1">
+                @if (canViewDashboard)
+                {
                 <a asp-area="Admin" asp-controller="Dashboard" asp-action="Index"
                    class="w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-200 group @(activeController == "Dashboard" ? "bg-slate-50/80 dark:bg-slate-700/60 text-slate-900 dark:text-slate-100 font-semibold" : "text-slate-500 dark:text-slate-400 hover:bg-slate-50/50 dark:hover:bg-slate-700/40 hover:text-slate-900 dark:hover:text-slate-100")">
                     <i data-lucide="home" class="w-5 h-5 @(activeController == "Dashboard" ? "text-[#5a43f1] dark:text-[#a78bfa]" : "text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300")"></i>
                     <span>Dashboard</span>
                 </a>
+                }
 
+                @if (canViewMessages)
+                {
                 <a asp-area="Admin" asp-controller="Messages" asp-action="Index"
                    class="w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-200 group @(activeController == "Messages" ? "bg-slate-50/80 dark:bg-slate-700/60 text-slate-900 dark:text-slate-100 font-semibold" : "text-slate-500 dark:text-slate-400 hover:bg-slate-50/50 dark:hover:bg-slate-700/40 hover:text-slate-900 dark:hover:text-slate-100")">
                     <i data-lucide="message-circle" class="w-5 h-5 @(activeController == "Messages" ? "text-[#5a43f1] dark:text-[#a78bfa]" : "text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300")"></i>
                     <span>Messages</span>
                 </a>
+                }
 
                 @{
                     // A group is force-expanded on page load whenever the
@@ -380,6 +389,14 @@ else
                                class="w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-200 group @(activeController == "Lecturer" ? "bg-slate-50/80 dark:bg-slate-700/60 text-slate-900 dark:text-slate-100 font-semibold" : "text-slate-500 dark:text-slate-400 hover:bg-slate-50/50 dark:hover:bg-slate-700/40 hover:text-slate-900 dark:hover:text-slate-100")">
                                 <i data-lucide="user-cog" class="w-5 h-5 @(activeController == "Lecturer" ? "text-[#5a43f1] dark:text-[#a78bfa]" : "text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300")"></i>
                                 <span>Lecturers</span>
+                            </a>
+                        }
+                        @if (isMasterAdminUser)
+                        {
+                            <a asp-area="Admin" asp-controller="Access" asp-action="Index"
+                               class="w-full flex items-center gap-3 px-4 py-3 rounded-2xl transition-all duration-200 group @(activeController == "Access" ? "bg-slate-50/80 dark:bg-slate-700/60 text-slate-900 dark:text-slate-100 font-semibold" : "text-slate-500 dark:text-slate-400 hover:bg-slate-50/50 dark:hover:bg-slate-700/40 hover:text-slate-900 dark:hover:text-slate-100")">
+                                <i data-lucide="shield-check" class="w-5 h-5 @(activeController == "Access" ? "text-[#5a43f1] dark:text-[#a78bfa]" : "text-slate-400 dark:text-slate-500 group-hover:text-slate-600 dark:group-hover:text-slate-300")"></i>
+                                <span>Course &amp; Batch Access</span>
                             </a>
                         }
                         @if (canViewAgents)

@@ -27,9 +27,12 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly IEmailSender emailSender;
         private readonly IRolePermissionData rolePermissionRep;
         private readonly IUserPermissionOverrideData userPermissionOverrideRep;
+        private readonly IUserAccessData userAccessRep;
+        private readonly ICourseData courseRep;
 
         public UserController(IUserData userRep, IUserAuthData authRep, IUserTypeData userTypeRep,
-            IEmailSender emailSender, IRolePermissionData rolePermissionRep, IUserPermissionOverrideData userPermissionOverrideRep)
+            IEmailSender emailSender, IRolePermissionData rolePermissionRep, IUserPermissionOverrideData userPermissionOverrideRep,
+            IUserAccessData userAccessRep, ICourseData courseRep)
         {
             this.userRep = userRep;
             this.authRep = authRep;
@@ -37,6 +40,20 @@ namespace Web_Backend.Areas.Admin.Controllers
             this.emailSender = emailSender;
             this.rolePermissionRep = rolePermissionRep;
             this.userPermissionOverrideRep = userPermissionOverrideRep;
+            this.userAccessRep = userAccessRep;
+            this.courseRep = courseRep;
+        }
+
+        // Only a Master Admin may view/change a user's course restriction.
+        private bool CanManageAccess => Auth.GetUser()?.Role == Auth.MasterAdminRoleId;
+
+        // All active courses for the restriction picker (Master Admin only).
+        private async Task PopulateAccessPicker(string userId)
+        {
+            if (!CanManageAccess) { ViewBag.CanManageAccess = false; return; }
+            ViewBag.CanManageAccess = true;
+            ViewBag.AllCourses = await courseRep.GetList(new CourseSearchView { IsActive = "A" });
+            ViewBag.UserAccess = string.IsNullOrEmpty(userId) ? new UserAccessProfile() : await userAccessRep.Get(userId);
         }
 
         private async Task PopulateLists(UserManagementViewModel model, bool showInactive = false, string keyW = "", string roleFilter = "")
@@ -228,6 +245,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             };
             await PopulateLists(model);
             ViewBag.RolePermissionsByRole = await BuildRolePermissionsByRole(model.Roles);
+            await PopulateAccessPicker(id);
 
             return View("Index", model);
         }
@@ -269,6 +287,8 @@ namespace Web_Backend.Areas.Admin.Controllers
             {
                 var model = new UserManagementViewModel { ActiveTab = "editUser", EditUserForm = form };
                 await PopulateLists(model);
+                ViewBag.RolePermissionsByRole = await BuildRolePermissionsByRole(model.Roles);
+                await PopulateAccessPicker(form.UserID);
                 return View("Index", model);
             }
 
@@ -294,6 +314,13 @@ namespace Web_Backend.Areas.Admin.Controllers
                     CanEdit = module.CanEdit,
                     CanDelete = module.CanDelete
                 });
+            }
+
+            // Course scoping — only a Master Admin may set it (0136).
+            if (CanManageAccess)
+            {
+                await userAccessRep.SetRestrict(form.UserID, form.RestrictToCourses);
+                await userAccessRep.SetCourses(form.UserID, form.RestrictToCourses ? (form.CourseIds ?? new()) : new List<string>());
             }
 
             TempData["SuccessMessage"] = $"User '{form.FirstName} {form.LastName}' updated.";
