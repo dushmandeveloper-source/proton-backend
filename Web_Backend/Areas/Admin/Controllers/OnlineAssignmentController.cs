@@ -10,8 +10,10 @@ namespace Web_Backend.Areas.Admin.Controllers
     [Area("Admin")]
     public class OnlineAssignmentController : OnlineAssignmentStaffController
     {
-        public OnlineAssignmentController(IExamData examRep, IExamAttemptData attemptRep, ICourseScheduleData scheduleRep, IImageUploader uploader, IExamScheduleData examScheduleRep, IBatchModuleData moduleRep)
-            : base(examRep, attemptRep, scheduleRep, uploader, examScheduleRep, moduleRep) { }
+        private readonly CourseScope courseScope;
+
+        public OnlineAssignmentController(IExamData examRep, IExamAttemptData attemptRep, ICourseScheduleData scheduleRep, IImageUploader uploader, IExamScheduleData examScheduleRep, IBatchModuleData moduleRep, CourseScope courseScope)
+            : base(examRep, attemptRep, scheduleRep, uploader, examScheduleRep, moduleRep) { this.courseScope = courseScope; }
 
         protected override string GradeController => "ExamGrading";
         protected override bool IsAdmin => true;
@@ -20,7 +22,12 @@ namespace Web_Backend.Areas.Admin.Controllers
         protected override void CheckEdit() => Auth.CheckPermission(PermissionCode.Exams, 'E');
         protected override bool CanEdit() => Auth.HasPermission(PermissionCode.Exams, 'E');
 
-        protected override Task<List<CourseSchedule>> GetBatches() =>
-            scheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" });
+        // Course-restricted staff see only their assigned batches/courses (0136).
+        protected override async Task<List<CourseSchedule>> GetBatches()
+        {
+            var batches = await scheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" });
+            var scope = await courseScope.ResolveAsync();
+            return scope.Restricted ? batches.Where(b => scope.AllowsBatch(b.ScheduleID, b.CourseID)).ToList() : batches;
+        }
     }
 }

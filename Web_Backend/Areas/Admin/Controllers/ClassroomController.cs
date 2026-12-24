@@ -10,8 +10,10 @@ namespace Web_Backend.Areas.Admin.Controllers
     [Area("Admin")]
     public class ClassroomController : ClassroomStaffController
     {
-        public ClassroomController(ICourseScheduleData scheduleRep, IBatchModuleData moduleRep, ILectureMaterialData materialRep, IImageUploader uploader)
-            : base(scheduleRep, moduleRep, materialRep, uploader) { }
+        private readonly CourseScope courseScope;
+
+        public ClassroomController(ICourseScheduleData scheduleRep, IBatchModuleData moduleRep, ILectureMaterialData materialRep, IImageUploader uploader, CourseScope courseScope)
+            : base(scheduleRep, moduleRep, materialRep, uploader) { this.courseScope = courseScope; }
 
         protected override string Role => "Admin";
         protected override string SubmissionsController => "LectureNote";
@@ -20,8 +22,13 @@ namespace Web_Backend.Areas.Admin.Controllers
         protected override void CheckEdit() => Auth.CheckPermission(PermissionCode.LectureNotes, 'A');
         protected override bool CanEdit() => Auth.HasPermission(PermissionCode.LectureNotes, 'A');
 
-        protected override Task<List<CourseSchedule>> GetBatches() =>
-            scheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" });
+        // Course-restricted staff see only their assigned batches/courses (0136).
+        protected override async Task<List<CourseSchedule>> GetBatches()
+        {
+            var batches = await scheduleRep.GetList(new CourseScheduleSearchView { IsActive = "A" });
+            var scope = await courseScope.ResolveAsync();
+            return scope.Restricted ? batches.Where(b => scope.AllowsBatch(b.ScheduleID, b.CourseID)).ToList() : batches;
+        }
 
         protected override bool CanDeleteItem(LectureMaterial item) => Auth.HasPermission(PermissionCode.LectureNotes, 'D');
     }
