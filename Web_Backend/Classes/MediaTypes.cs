@@ -12,10 +12,10 @@ namespace Web_Backend.Classes
         // .webm stays "Video" so existing uploads keep their meaning).
         public static readonly string[] AudioExtensions = { ".mp3", ".m4a", ".wav", ".ogg", ".oga", ".opus", ".aac", ".weba" };
         private static readonly string[] VideoExtensions = { ".mp4", ".mov", ".webm" };
-        private static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg" };
+        private static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".webp", ".gif" };
 
         public static readonly string[] MaterialExtensions =
-            new[] { ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".jpg", ".jpeg", ".png", ".gif", ".svg", ".webp", ".mp4", ".mov", ".webm" }
+            new[] { ".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".mov", ".webm" }
             .Concat(AudioExtensions).ToArray();
 
         public static string Classify(string fileName)

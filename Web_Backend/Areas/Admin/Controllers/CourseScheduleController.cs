@@ -21,6 +21,30 @@ namespace Web_Backend.Areas.Admin.Controllers
 
         private readonly CourseScope courseScope;
 
+        // A restricted user may only change a segment of a batch they can see.
+        private async Task EnsureSegmentAsync(string segmentId)
+        {
+            var scope = await courseScope.ResolveAsync();
+            if (!scope.Restricted) return;
+            var batches = await rep.GetList(new CourseScheduleSearchView { IsActive = "" });
+            var owner = batches.FirstOrDefault(b => b.Segments.Any(x => string.Equals(x.SegmentID, segmentId, StringComparison.OrdinalIgnoreCase)));
+            scope.EnsureBatch(owner?.ScheduleID, owner?.CourseID);
+        }
+
+        // Notes: a restricted user may only touch notes tied to an allowed batch.
+        private async Task EnsureNoteAsync(string? noteId, string? newScheduleId)
+        {
+            var scope = await courseScope.ResolveAsync();
+            if (!scope.Restricted) return;
+            if (!string.IsNullOrEmpty(noteId))
+            {
+                var stored = (await noteRep.GetByDateRange(new DateTime(2000, 1, 1), new DateTime(2100, 1, 1)))
+                    .FirstOrDefault(n => string.Equals(n.NoteID, noteId, StringComparison.OrdinalIgnoreCase));
+                await courseScope.EnsureBatchIdAsync(stored?.ScheduleID);
+            }
+            if (newScheduleId != null) await courseScope.EnsureBatchIdAsync(newScheduleId);
+        }
+
         public CourseScheduleController(ICourseScheduleData rep, ICourseData courseRep, IUserData userRep, ICourseScheduleNoteData noteRep, IHolidayEventData holidayRep, CourseScope courseScope)
         {
             this.rep = rep;
@@ -99,7 +123,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'V');
             var schedule = await rep.Get(id);
             if (schedule == null) return NotFound();
-            (await courseScope.ResolveAsync()).EnsureCourse(schedule.CourseID);
+            (await courseScope.ResolveAsync()).EnsureBatch(schedule.ScheduleID, schedule.CourseID);
 
             var today = DateTime.Today;
             ViewBag.Notes = await noteRep.GetByDateRange(today.AddYears(-10), today.AddYears(10), id);
@@ -111,6 +135,15 @@ namespace Web_Backend.Areas.Admin.Controllers
         {
             var isNew = string.IsNullOrEmpty(form.ScheduleID);
             Auth.CheckPermission(PermissionCode.CourseSchedules, isNew ? 'A' : 'E');
+            var saveScope = await courseScope.ResolveAsync();
+            if (isNew) saveScope.EnsureCourse(form.CourseID);
+            else
+            {
+                var storedBatch = await rep.Get(form.ScheduleID);
+                saveScope.EnsureBatch(storedBatch?.ScheduleID, storedBatch?.CourseID);
+                if (!string.Equals(storedBatch?.CourseID, form.CourseID, StringComparison.OrdinalIgnoreCase))
+                    saveScope.EnsureCourse(form.CourseID);
+            }
 
             if (string.IsNullOrWhiteSpace(form.CourseID))
             {
@@ -149,6 +182,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SetSegmentMeetingLink(string segmentId, string meetingLink)
         {
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'E');
+            await EnsureSegmentAsync(segmentId);
             try
             {
                 await rep.SetSegmentMeetingLink(segmentId, meetingLink ?? "");
@@ -164,6 +198,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Deactivate(string id)
         {
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'D');
+            await courseScope.EnsureBatchIdAsync(id);
             try
             {
                 await rep.Deactivate(id);
@@ -181,6 +216,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeletePermanently(string id)
         {
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'D');
+            await courseScope.EnsureBatchIdAsync(id);
             try
             {
                 await rep.DeletePermanently(id);
@@ -197,6 +233,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Activate(string id)
         {
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'E');
+            await courseScope.EnsureBatchIdAsync(id);
             try
             {
                 var schedule = await rep.Get(id);
@@ -221,6 +258,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         {
             var isNew = string.IsNullOrEmpty(form.NoteID);
             Auth.CheckPermission(PermissionCode.CourseSchedules, isNew ? 'A' : 'E');
+            await EnsureNoteAsync(form.NoteID, form.ScheduleID ?? "");
 
             if (string.IsNullOrWhiteSpace(form.NoteText))
             {
@@ -245,6 +283,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeleteNote(string id)
         {
             Auth.CheckPermission(PermissionCode.CourseSchedules, 'D');
+            await EnsureNoteAsync(id, null);
             try
             {
                 await noteRep.Delete(id);

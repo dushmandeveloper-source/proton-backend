@@ -40,6 +40,8 @@ namespace Web_Backend.Classes
 
         protected abstract void CheckView();
         protected abstract void CheckEdit();
+        // Deleting; defaults to the edit check (Lecturer). Admin overrides with 'D'.
+        protected virtual void CheckDelete() => CheckEdit();
         protected abstract bool CanEdit();
 
         // Batches the current user may open.
@@ -161,7 +163,7 @@ namespace Web_Backend.Classes
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteModule(string scheduleId, string moduleId)
         {
-            CheckEdit();
+            CheckDelete();
             if (await FindBatch(scheduleId) == null)
             {
                 TempData["ErrorMessage"] = "Batch not found, or you don't have access to it.";
@@ -266,7 +268,7 @@ namespace Web_Backend.Classes
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteItem(string scheduleId, string id, string? moduleId)
         {
-            CheckEdit();
+            CheckDelete();
             var back = RedirectToAction("Batch", new { id = scheduleId, module = string.IsNullOrEmpty(moduleId) ? "general" : moduleId });
 
             if (await FindBatch(scheduleId) == null)

@@ -19,9 +19,19 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly IDocumentTypeData typeRep;
         private readonly IStudentData studentRep;
         private readonly IDocumentStorage storage;
+        private readonly CourseScope courseScope;
 
-        public DocumentRequestController(IDocumentRequestData requestRep, IDocumentTypeData typeRep, IStudentData studentRep, IDocumentStorage storage)
+        // The item's student must be in the user's courses.
+        private async Task EnsureItemAsync(string itemId)
         {
+            if (await courseScope.AllowedStudentIdsAsync() == null) return;
+            var item = await requestRep.GetItem(itemId);
+            await courseScope.EnsureStudentAsync(item?.StudentID);
+        }
+
+        public DocumentRequestController(IDocumentRequestData requestRep, IDocumentTypeData typeRep, IStudentData studentRep, IDocumentStorage storage, CourseScope courseScope)
+        {
+            this.courseScope = courseScope;
             this.requestRep = requestRep;
             this.typeRep = typeRep;
             this.studentRep = studentRep;
@@ -41,6 +51,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Submit(string itemId, string requestId, IFormFile? file)
         {
             Auth.CheckPermission(PermissionCode.DocumentRequests, 'A');
+            await EnsureItemAsync(itemId);
 
             if (string.IsNullOrWhiteSpace(itemId) || file == null)
             {
@@ -78,6 +89,15 @@ namespace Web_Backend.Areas.Admin.Controllers
             ViewBag.CurrentUser = Auth.GetUser();
 
             var list = await requestRep.ListForAdmin();
+            var allowed = await courseScope.AllowedStudentIdsAsync();
+            if (allowed != null)
+            {
+                var visible = new List<DocumentRequest>();
+                foreach (var r in list)
+                    if ((await requestRep.ListForRequest(r.RequestID)).Any(i => allowed.Contains(i.StudentID)))
+                        visible.Add(r);
+                list = visible;
+            }
             return View(list);
         }
 
@@ -87,7 +107,9 @@ namespace Web_Backend.Areas.Admin.Controllers
             Auth.CheckPermission(PermissionCode.DocumentRequests, 'A');
             ViewBag.CurrentUser = Auth.GetUser();
 
-            ViewBag.Students = await studentRep.GetList(new StudentSearchView { IsActive = "A" });
+            var students = await studentRep.GetList(new StudentSearchView { IsActive = "A" });
+            var allowedIds = await courseScope.AllowedStudentIdsAsync();
+            ViewBag.Students = allowedIds == null ? students : students.Where(x => allowedIds.Contains(x.StudentID)).ToList();
             ViewBag.Types = await typeRep.List();
             return View();
         }
@@ -102,6 +124,8 @@ namespace Web_Backend.Areas.Admin.Controllers
                 TempData["ErrorMessage"] = "Title and at least one student are required.";
                 return RedirectToAction("New");
             }
+
+            foreach (var sid in studentIds) await courseScope.EnsureStudentAsync(sid);
 
             var items = new List<DocumentRequestItemInput>();
             foreach (var studentId in studentIds)
@@ -139,6 +163,12 @@ namespace Web_Backend.Areas.Admin.Controllers
             ViewBag.CurrentUser = Auth.GetUser();
 
             var items = await requestRep.ListForRequest(requestId);
+            var allowedIds = await courseScope.AllowedStudentIdsAsync();
+            if (allowedIds != null)
+            {
+                items = items.Where(i => allowedIds.Contains(i.StudentID)).ToList();
+                if (items.Count == 0) throw new PermissionDeniedException("This request is outside your assigned courses.");
+            }
             ViewBag.RequestID = requestId;
             return View(items);
         }
@@ -150,6 +180,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Download(string itemId)
         {
             Auth.CheckPermission(PermissionCode.DocumentRequests, 'V');
+            await EnsureItemAsync(itemId);
 
             var item = await requestRep.GetItem(itemId);
             if (item == null || string.IsNullOrEmpty(item.StoredFileName)) return NotFound();
@@ -169,6 +200,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Preview(string itemId)
         {
             Auth.CheckPermission(PermissionCode.DocumentRequests, 'V');
+            await EnsureItemAsync(itemId);
 
             var item = await requestRep.GetItem(itemId);
             if (item == null || string.IsNullOrEmpty(item.StoredFileName)) return NotFound();
@@ -184,6 +216,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Review(string itemId, string requestId, bool approve, string? remark)
         {
             Auth.CheckPermission(PermissionCode.DocumentRequests, 'E');
+            await EnsureItemAsync(itemId);
 
             try
             {
@@ -202,6 +235,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> RequestResubmission(string itemId, string requestId, string? remark)
         {
             Auth.CheckPermission(PermissionCode.DocumentRequests, 'E');
+            await EnsureItemAsync(itemId);
 
             try
             {

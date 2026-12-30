@@ -23,6 +23,22 @@ namespace Web_Backend.Areas.Admin.Controllers
 
         private readonly CourseScope courseScope;
 
+        // Restricted users may only touch exams in their courses.
+        private async Task EnsureExamIdAsync(string? examId)
+        {
+            var scope = await courseScope.ResolveAsync();
+            if (!scope.Restricted) return;
+            var exam = string.IsNullOrEmpty(examId) ? null : await rep.Get(examId);
+            scope.EnsureCourse(exam?.CourseID);
+        }
+
+        private async Task EnsureQuestionIdAsync(string? questionId)
+        {
+            if (!(await courseScope.ResolveAsync()).Restricted) return;
+            var q = string.IsNullOrEmpty(questionId) ? null : await rep.GetQuestion(questionId);
+            await EnsureExamIdAsync(q?.ExamID);
+        }
+
         public ExamController(IExamData rep, ICourseData courseRep, IImageUploader uploader, CourseScope courseScope)
         {
             this.rep = rep;
@@ -87,6 +103,8 @@ namespace Web_Backend.Areas.Admin.Controllers
 
             var isNew = string.IsNullOrEmpty(form.ExamID);
             Auth.CheckPermission(PermissionCode.Exams, isNew ? 'A' : 'E');
+            if (!isNew) await EnsureExamIdAsync(form.ExamID);
+            (await courseScope.ResolveAsync()).EnsureCourse(form.CourseID);
             Exam target;
 
             if (isNew)
@@ -136,6 +154,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Deactivate(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'D');
+            await EnsureExamIdAsync(id);
             try
             {
                 await rep.Deactivate(id);
@@ -152,6 +171,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Activate(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            await EnsureExamIdAsync(id);
             try
             {
                 var exam = await rep.Get(id);
@@ -175,6 +195,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeletePermanently(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'D');
+            await EnsureExamIdAsync(id);
             try
             {
                 await rep.DeletePermanently(id);
@@ -193,7 +214,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         [HttpGet]
         public async Task<IActionResult> GetSubjects(string courseId)
         {
-            Auth.CheckUser();
+            Auth.CheckPermission(PermissionCode.Exams, 'V');
             if (string.IsNullOrEmpty(courseId)) return Json(new List<object>());
 
             var subjects = await courseRep.GetSubjects(courseId);
@@ -215,6 +236,8 @@ namespace Web_Backend.Areas.Admin.Controllers
             ExamQuestion form, IFormFile? imageFile, IFormFile? audioFile, IFormFile? videoFile, string? OptionsJson = null)
         {
             Auth.CheckPermission(PermissionCode.Exams, string.IsNullOrEmpty(form.QuestionID) ? 'A' : 'E');
+            if (!string.IsNullOrEmpty(form.QuestionID)) await EnsureQuestionIdAsync(form.QuestionID);
+            await EnsureExamIdAsync(form.ExamID);
             try
             {
                 if (!form.IsMCQ) form.QuestionType = "Written";
@@ -270,6 +293,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeleteQuestion(string id)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'D');
+            await EnsureQuestionIdAsync(id);
             try
             {
                 await rep.DeleteQuestion(id);
@@ -286,7 +310,8 @@ namespace Web_Backend.Areas.Admin.Controllers
         [HttpGet]
         public async Task<IActionResult> GetQuestion(string id)
         {
-            Auth.CheckUser();
+            Auth.CheckPermission(PermissionCode.Exams, 'V');
+            await EnsureQuestionIdAsync(id);
             var q = await rep.GetQuestion(id);
             if (q == null) return NotFound();
             if (q.IsMCQ) q.Options = await rep.GetOptions(q.QuestionID);
@@ -346,6 +371,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ImportQuestions(string ExamID, string QuestionsJson)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'A');
+            await EnsureExamIdAsync(ExamID);
             if (string.IsNullOrEmpty(ExamID) || await rep.Get(ExamID) == null)
                 return Json(new { success = false, message = "Save the exam first, then import questions into it." });
 

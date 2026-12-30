@@ -47,6 +47,16 @@ namespace Web_Backend.Areas.Admin.Controllers
         // Only a Master Admin may view/change a user's course restriction.
         private bool CanManageAccess => Auth.GetUser()?.Role == Auth.MasterAdminRoleId;
 
+        // A non-master admin must never act on a Master Admin account (edit its
+        // email then reset its password = takeover; demote; deactivate; delete).
+        private async Task EnsureCanManageTargetAsync(string targetUserId)
+        {
+            if (Auth.GetUser()?.Role == Auth.MasterAdminRoleId) return;
+            var target = await userRep.Get(targetUserId);
+            if (target?.UserTypeID == Auth.MasterAdminRoleId)
+                throw new PermissionDeniedException("Only a Master Admin can change a Master Admin account.");
+        }
+
         // All active courses for the restriction picker (Master Admin only).
         private async Task PopulateAccessPicker(string userId)
         {
@@ -254,6 +264,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Edit(EditUserViewModel form)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'E');
+            await EnsureCanManageTargetAsync(form.UserID);
             ViewBag.CurrentUser = Auth.GetUser();
 
             // Only an existing Master Admin can grant Master Admin — otherwise
@@ -303,6 +314,9 @@ namespace Web_Backend.Areas.Admin.Controllers
                 IsActive = form.IsActive ? "A" : "I"
             });
 
+            // A non-master can't grant themselves extra permissions.
+            var selfEdit = string.Equals(form.UserID, Auth.GetUserId(), StringComparison.OrdinalIgnoreCase);
+            if (!selfEdit || CanManageAccess)
             foreach (var module in form.PermissionOverrides)
             {
                 await userPermissionOverrideRep.Save(new UserPermissionOverride
@@ -331,6 +345,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Delete(string id)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'D');
+            await EnsureCanManageTargetAsync(id);
             try
             {
                 await userRep.Delete(id);
@@ -347,6 +362,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Activate(string id)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'E');
+            await EnsureCanManageTargetAsync(id);
             try
             {
                 var user = await userRep.Get(id);
@@ -374,6 +390,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> HardDelete(string id)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'D');
+            await EnsureCanManageTargetAsync(id);
             try
             {
                 await userRep.HardDelete(id, Auth.GetUserId());
@@ -390,6 +407,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ResetPassword(string id)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'E');
+            await EnsureCanManageTargetAsync(id);
 
             var user = await userRep.Get(id);
             if (user == null)
@@ -440,6 +458,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Unlock(string id)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'E');
+            await EnsureCanManageTargetAsync(id);
 
             var user = await userRep.Get(id);
             if (user == null)
@@ -467,6 +486,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<JsonResult> SetRole(string id, string role)
         {
             Auth.CheckPermission(PermissionCode.UserManagement, 'E');
+            await EnsureCanManageTargetAsync(id);
 
             // Only an existing Master Admin can grant Master Admin — otherwise
             // any user with plain UserManagement Edit access could hand
@@ -618,6 +638,13 @@ namespace Web_Backend.Areas.Admin.Controllers
             if (form.UserTypeID == Auth.MasterAdminRoleId)
             {
                 TempData["ErrorMessage"] = "The Master Admin role can't be changed.";
+                return RedirectToAction("Index", new { tab = "roles" });
+            }
+
+            // A non-master can't widen the role they hold themselves (self-escalation).
+            if (!CanManageAccess && string.Equals(form.UserTypeID, Auth.GetUser()?.Role, StringComparison.OrdinalIgnoreCase))
+            {
+                TempData["ErrorMessage"] = "You can't change the permissions of your own role. Ask a Master Admin.";
                 return RedirectToAction("Index", new { tab = "roles" });
             }
 

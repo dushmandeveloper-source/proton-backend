@@ -40,27 +40,31 @@ namespace Web_Backend.Areas.Admin.Controllers
         private readonly NotificationService notifier;
         private readonly IRegistrationOptionData optionRep;
         private readonly CourseScope courseScope;
-        // Student ids a restricted user may see (have a registration in an
-        // allowed course). null = unrestricted. Built once per request.
-        private HashSet<string>? _allowedStudentIds;
+        private Task<HashSet<string>?> AllowedStudentIdsAsync() => courseScope.AllowedStudentIdsAsync();
+        private Task EnsureStudentAllowedAsync(string studentId) => courseScope.EnsureStudentAsync(studentId);
 
-        private async Task<HashSet<string>?> AllowedStudentIdsAsync()
+        // The registration must belong to this student and sit in an allowed course/batch.
+        private async Task EnsureRegistrationAsync(string studentId, string registrationId)
         {
-            var scope = await courseScope.ResolveAsync();
-            if (!scope.Restricted) return null;
-            if (_allowedStudentIds != null) return _allowedStudentIds;
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var courseId in scope.CourseIds)
-                foreach (var reg in await registrationRep.GetList(new CourseRegistrationSearchView { CourseID = courseId, IsActive = "" }))
-                    ids.Add(reg.StudentID);
-            return _allowedStudentIds = ids;
+            await EnsureStudentAllowedAsync(studentId);
+            var reg = await registrationRep.Get(registrationId);
+            if (reg == null || !string.Equals(reg.StudentID, studentId, StringComparison.OrdinalIgnoreCase))
+                throw new PermissionDeniedException("This enrollment doesn't belong to this student.");
+            (await courseScope.ResolveAsync()).EnsureBatch(reg.ScheduleID, reg.CourseID);
         }
 
-        private async Task EnsureStudentAllowedAsync(string studentId)
+        // The payment must belong to one of this student's (allowed) registrations.
+        private async Task EnsurePaymentAsync(string studentId, string paymentId)
         {
-            var allowed = await AllowedStudentIdsAsync();
-            if (allowed != null && !allowed.Contains(studentId))
-                throw new PermissionDeniedException("This student is outside your assigned courses.");
+            await EnsureStudentAllowedAsync(studentId);
+            var scope = await courseScope.ResolveAsync();
+            foreach (var reg in await registrationRep.GetByStudent(studentId))
+                if ((await registrationRep.GetPayments(reg.RegistrationID)).Any(x => string.Equals(x.PaymentID, paymentId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    scope.EnsureBatch(reg.ScheduleID, reg.CourseID);
+                    return;
+                }
+            throw new PermissionDeniedException("This payment doesn't belong to this student.");
         }
 
         public StudentController(
@@ -275,6 +279,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ApplicationPdf(string id, string type, [FromServices] IStudentApplicationData apps)
         {
             Auth.CheckPermission(PermissionCode.Students, 'V');
+            await EnsureStudentAllowedAsync(id);
             var student = await rep.Get(id);
             if (student == null) return NotFound();
 
@@ -303,6 +308,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> UnlockApplication(string id, string type, [FromServices] IStudentApplicationData apps)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(id);
             var appType = ApplicationTypes.Normalize(type);
             var ok = await apps.Unlock(id, appType, Auth.GetUserId());
             if (ok) TempData["SuccessMessage"] = ApplicationTypes.Title(appType) + " unlocked — the student can edit and resubmit it.";
@@ -317,6 +323,7 @@ namespace Web_Backend.Areas.Admin.Controllers
 
             var isNew = string.IsNullOrEmpty(form.StudentID);
             Auth.CheckPermission(PermissionCode.Students, isNew ? 'A' : 'E');
+            if (!isNew) await EnsureStudentAllowedAsync(form.StudentID);
 
             Student? storedStudent = null;
             if (!isNew)
@@ -652,6 +659,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Deactivate(string id)
         {
             Auth.CheckPermission(PermissionCode.Students, 'D');
+            await EnsureStudentAllowedAsync(id);
             try
             {
                 await rep.Deactivate(id, Auth.GetUserId());
@@ -668,6 +676,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> Activate(string id)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(id);
             try
             {
                 await rep.Activate(id, Auth.GetUserId());
@@ -684,6 +693,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeletePermanently(string id)
         {
             Auth.CheckPermission(PermissionCode.Students, 'D');
+            await EnsureStudentAllowedAsync(id);
             try
             {
                 await rep.DeletePermanently(id, Auth.GetUserId());
@@ -700,6 +710,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> VerifyAccount(string studentId)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(studentId);
             try
             {
                 await rep.VerifyAccount(studentId, "Verified", Auth.GetUserId());
@@ -717,6 +728,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> RejectAccount(string studentId)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(studentId);
             try
             {
                 await rep.VerifyAccount(studentId, "Rejected", Auth.GetUserId());
@@ -734,6 +746,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> VerifyPassport(string studentId)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(studentId);
             try
             {
                 await rep.VerifyPassport(studentId, "Verified", Auth.GetUserId());
@@ -751,6 +764,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> RejectPassport(string studentId)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(studentId);
             try
             {
                 await rep.VerifyPassport(studentId, "Rejected", Auth.GetUserId());
@@ -773,6 +787,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ResetAndSendPassword(string studentId)
         {
             Auth.CheckPermission(PermissionCode.Students, 'E');
+            await EnsureStudentAllowedAsync(studentId);
 
             var student = await rep.Get(studentId);
             if (student == null)
@@ -837,6 +852,9 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> AddCourseEnrollment(string studentId, string courseId, string scheduleId = "", string currencyCode = "")
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'A');
+            await EnsureStudentAllowedAsync(studentId);
+            var enrollScope = await courseScope.ResolveAsync();
+            if (!string.IsNullOrEmpty(scheduleId)) await courseScope.EnsureBatchIdAsync(scheduleId); else enrollScope.EnsureCourse(courseId);
             try
             {
                 var batchError = BatchRegistration.CheckChosen(
@@ -876,6 +894,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> AddCoursePayment(string studentId, string registrationId, decimal amount, string paymentMethod, string notes, IFormFile? paymentSlip)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 var slipUrl = "";
@@ -902,6 +921,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> EditCoursePayment(string studentId, string paymentId, decimal amount, string paymentMethod, string notes, IFormFile? paymentSlip)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsurePaymentAsync(studentId, paymentId);
             try
             {
                 var slipUrl = "";
@@ -928,6 +948,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> DeleteCoursePayment(string studentId, string paymentId)
         {
             Auth.CheckUserRole(Auth.MasterAdminRoleId);
+            await EnsurePaymentAsync(studentId, paymentId);
             try
             {
                 await registrationRep.DeletePayment(paymentId, Auth.GetUserId());
@@ -946,6 +967,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> RejectCoursePayment(string studentId, string paymentId, string reason)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsurePaymentAsync(studentId, paymentId);
             try
             {
                 var regId = "";
@@ -972,6 +994,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> VerifyCoursePaymentSlip(string studentId, string paymentId)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsurePaymentAsync(studentId, paymentId);
             try
             {
                 await registrationRep.VerifySlip(paymentId, Auth.GetUserId());
@@ -991,6 +1014,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ChangeCurrency(string studentId, string registrationId, string currencyCode)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 var registration = await registrationRep.Get(registrationId);
@@ -1020,6 +1044,8 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ChangeCourseSchedule(string studentId, string registrationId, string courseId, string scheduleId = "")
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
+            if (!string.IsNullOrEmpty(scheduleId)) await courseScope.EnsureBatchIdAsync(scheduleId); else (await courseScope.ResolveAsync()).EnsureCourse(courseId);
             try
             {
                 var registration = await registrationRep.Get(registrationId);
@@ -1060,6 +1086,7 @@ namespace Web_Backend.Areas.Admin.Controllers
             List<DateTime>? dueDate, List<decimal>? amount, List<decimal>? discount, List<string?>? discountReason)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 var rows = new List<InstallmentPlanRow>();
@@ -1094,6 +1121,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SetPaymentReminders(string studentId, string registrationId, bool enabled)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 await registrationRep.SetPaymentReminders(registrationId, enabled);
@@ -1113,8 +1141,11 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SetInstallmentDiscount(string studentId, string registrationId, string installmentId, decimal amount, string? reason)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
+                if (!(await registrationRep.GetInstallments(registrationId)).Any(i => string.Equals(i.InstallmentID, installmentId, StringComparison.OrdinalIgnoreCase)))
+                    throw new PermissionDeniedException("This installment doesn't belong to this enrollment.");
                 await registrationRep.SetInstallmentDiscount(installmentId, amount, reason ?? "", Auth.GetUserId());
                 TempData["SuccessMessage"] = amount > 0 ? "Installment discount saved." : "Installment discount removed.";
                 if (amount > 0)
@@ -1132,6 +1163,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SetPersonalDiscount(string studentId, string registrationId, decimal amount, string? reason)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 await registrationRep.SetPersonalDiscount(registrationId, amount, reason ?? "", Auth.GetUserId());
@@ -1152,6 +1184,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> MarkFullyPaidCash(string studentId, string registrationId, string? notes)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 var registration = await registrationRep.Get(registrationId);
@@ -1177,6 +1210,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SetFullAccess(string studentId, string registrationId, bool fullAccess, string? returnUrl = null)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'E');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 await registrationRep.SetFullAccess(registrationId, fullAccess);
@@ -1198,6 +1232,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> CancelCourseRegistration(string studentId, string registrationId)
         {
             Auth.CheckPermission(PermissionCode.Enrollments, 'D');
+            await EnsureRegistrationAsync(studentId, registrationId);
             try
             {
                 var cancelled = await registrationRep.Get(registrationId);

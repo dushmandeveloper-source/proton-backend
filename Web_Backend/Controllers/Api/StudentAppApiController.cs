@@ -219,6 +219,12 @@ namespace Web_Backend.Controllers.Api
 
             var blocked = await Areas.StudentPortal.ExamJoinRules.WhyCannotStart(exam, student.StudentID, examScheduleRep, registrationRep);
             var resume = await ResumableAttempt(examId, student.StudentID);
+            // Only exams scheduled for this student (or already attempted) are
+            // described; anything else looks like it doesn't exist.
+            if (resume == null && blocked != null &&
+                !(await examScheduleRep.GetSegmentsForStudent(student.StudentID, SriLankaTime.Today.AddDays(-366), SriLankaTime.Today.AddDays(366))).Any(s => s.ExamID == examId) &&
+                await attemptRep.CountByExamAndStudent(examId, student.StudentID) == 0)
+                return NotFound(new { message = "Exam not found." });
             return Ok(new
             {
                 examId = exam.ExamID,

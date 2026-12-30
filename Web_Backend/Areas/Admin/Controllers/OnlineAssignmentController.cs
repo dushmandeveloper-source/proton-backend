@@ -20,6 +20,7 @@ namespace Web_Backend.Areas.Admin.Controllers
 
         protected override void CheckView() => Auth.CheckPermission(PermissionCode.Exams, 'V');
         protected override void CheckEdit() => Auth.CheckPermission(PermissionCode.Exams, 'E');
+        protected override void CheckDelete() => Auth.CheckPermission(PermissionCode.Exams, 'D');
         protected override bool CanEdit() => Auth.HasPermission(PermissionCode.Exams, 'E');
 
         // Course-restricted staff see only their assigned batches/courses (0136).

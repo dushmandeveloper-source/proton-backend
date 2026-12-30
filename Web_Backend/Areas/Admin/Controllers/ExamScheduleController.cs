@@ -106,6 +106,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         {
             Auth.CheckPermission(PermissionCode.Exams, 'V');
             if (string.IsNullOrEmpty(courseScheduleId)) return Json(Array.Empty<object>());
+            await courseScope.EnsureBatchIdAsync(courseScheduleId);
             var list = await rep.BatchStudents(courseScheduleId);
             return Json(list.Select(s => new { id = s.StudentID, name = s.FullName, email = s.Email }));
         }
@@ -127,6 +128,9 @@ namespace Web_Backend.Areas.Admin.Controllers
             var isNew = string.IsNullOrEmpty(form.ScheduleID);
             Auth.CheckPermission(PermissionCode.Exams, isNew ? 'A' : 'E');
             if (!string.IsNullOrWhiteSpace(form.ExamID)) await EnsureExamAllowedAsync(form.ExamID);
+            // Also the stored schedule's exam: otherwise an out-of-scope schedule
+            // could be taken over by posting one of your own exam ids.
+            if (!isNew) { var stored = await rep.Get(form.ScheduleID); if (stored != null) await EnsureExamAllowedAsync(stored.ExamID); }
 
             if (string.IsNullOrWhiteSpace(form.ExamID))
             {
@@ -186,6 +190,13 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> SetSegmentMeetingLink(string segmentId, string meetingLink)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'E');
+            if ((await courseScope.ResolveAsync()).Restricted)
+            {
+                var owner = (await rep.GetList(new ExamScheduleSearchView()))
+                    .FirstOrDefault(x => x.Segments.Any(g => string.Equals(g.SegmentID, segmentId, StringComparison.OrdinalIgnoreCase)));
+                if (owner == null) throw new PermissionDeniedException("This period is outside your assigned courses.");
+                await EnsureExamAllowedAsync(owner.ExamID);
+            }
             try
             {
                 await rep.SetSegmentMeetingLink(segmentId, meetingLink ?? "");

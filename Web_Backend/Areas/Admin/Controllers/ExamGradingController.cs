@@ -348,6 +348,8 @@ namespace Web_Backend.Areas.Admin.Controllers
             Auth.CheckPermission(PermissionCode.Exams, 'V');
             ViewBag.CurrentUser = Auth.GetUser();
             var students = await studentRep.GetList(new StudentSearchView());
+            var allowedIds = await courseScope.AllowedStudentIdsAsync();
+            if (allowedIds != null) students = students.Where(x => allowedIds.Contains(x.StudentID)).ToList();
             return View(students.OrderBy(s => s.FullName).ToList());
         }
 
@@ -355,6 +357,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> StudentHistory(string studentId)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'V');
+            await courseScope.EnsureStudentAsync(studentId);
             var student = await studentRep.Get(studentId);
             if (student == null)
             {
@@ -363,6 +366,8 @@ namespace Web_Backend.Areas.Admin.Controllers
             }
 
             var history = await attemptRep.ListForStudent(studentId);
+            var examIds = await AllowedExamIdsAsync();
+            if (examIds != null) history = history.Where(h => examIds.Contains(h.ExamID)).ToList();
 
             ViewBag.CurrentUser = Auth.GetUser();
             ViewBag.Student = student;
@@ -375,6 +380,7 @@ namespace Web_Backend.Areas.Admin.Controllers
         public async Task<IActionResult> ViolationTrail(string attemptId)
         {
             Auth.CheckPermission(PermissionCode.Exams, 'V');
+            await EnsureAttemptAllowedAsync(attemptId);
             var attempt = await attemptRep.Get(attemptId);
             if (attempt == null)
                 return RedirectToAction("Index");

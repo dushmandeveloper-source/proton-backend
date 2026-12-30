@@ -199,16 +199,6 @@ namespace Web_Backend.Areas.LecturerPortal.Controllers
                 try
                 {
                     await attemptRep.TeacherApprove(attemptId, user!.Id);
-                    // Online assignments (0117) have no admin approval step:
-                    // the lecturer's approval releases the result at once.
-                    // Admin still sees it in Exam Results History.
-                    if ((await examRep.Get(attempt.ExamID))?.IsAssignment == true)
-                    {
-                        var released = await attemptRep.AdminApprove(attemptId, user.Id);
-                        if (released != null)
-                            await ResultReleaseNotifier.NotifyAsync(released, attempt.StudentID, HttpContext.RequestServices);
-                        releasedCount++;
-                    }
                     successCount++;
                 }
                 catch (Exception ex)

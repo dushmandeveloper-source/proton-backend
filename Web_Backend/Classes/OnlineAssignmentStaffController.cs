@@ -39,6 +39,8 @@ namespace Web_Backend.Classes
 
         protected abstract void CheckView();
         protected abstract void CheckEdit();
+        // Deleting; defaults to the edit check (Lecturer). Admin overrides with 'D'.
+        protected virtual void CheckDelete() => CheckEdit();
         protected abstract bool CanEdit();
 
         // Batches the current user may manage.
@@ -398,7 +400,7 @@ namespace Web_Backend.Classes
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> Remove(string id)
         {
-            CheckEdit();
+            CheckDelete();
             var (exam, batch) = await FindAssignment(id);
             if (exam == null) return NotFoundBack();
             try
@@ -703,7 +705,7 @@ namespace Web_Backend.Classes
         [HttpPost, ValidateAntiForgeryToken]
         public async Task<IActionResult> DeleteQuestion(string id)
         {
-            CheckEdit();
+            CheckDelete();
             var q = await examRep.GetQuestion(id);
             if (q == null || !await CanAuthor(q.ExamID))
                 return Json(new { success = false, message = "You can't edit this assignment." });
